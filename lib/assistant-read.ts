@@ -1,4 +1,5 @@
 import { prisma } from './prisma'
+import { summarizeLoan } from './loans'
 import { normalizePhone } from './phone'
 import { checkAvailability as availabilityHandler } from './ai-handlers'
 import {
@@ -405,7 +406,7 @@ export async function businessSummary(args: { period?: unknown; from?: unknown; 
   const lte = dateOnly(range.to)
   const lteEnd = new Date(`${range.to}T23:59:59.999Z`)
 
-  const [services, payments, expenses, newClients, openInvoices, tips] = await Promise.all([
+  const [services, payments, expenses, newClients, openInvoices, tips, loanPayments, loans] = await Promise.all([
     prisma.service.findMany({
       where: { serviceDate: { gte, lte } },
       select: { status: true, total: true, type: true },
@@ -431,6 +432,14 @@ export async function businessSummary(args: { period?: unknown; from?: unknown; 
       _sum: { tipAmount: true },
       _count: true,
     }),
+    // Loan principal is cash going out that is not an expense; the interest
+    // part is already in `expenses` as "Loan Interest".
+    prisma.loanPayment.aggregate({
+      where: { paymentDate: { gte, lte } },
+      _sum: { principal: true, interest: true },
+      _count: true,
+    }),
+    prisma.loan.findMany({ where: { status: 'active' }, include: { payments: true } }),
   ])
 
   const byStatus: Record<string, number> = {}
@@ -478,6 +487,13 @@ export async function businessSummary(args: { period?: unknown; from?: unknown; 
     tips: {
       invoiced: Number(num(tips._sum.tipAmount).toFixed(2)),
       invoiceCount: tips._count,
+    },
+    loans: {
+      paymentsInPeriod: loanPayments._count,
+      interestInPeriod: Number(num(loanPayments._sum.interest).toFixed(2)),
+      principalPaidInPeriod: Number(num(loanPayments._sum.principal).toFixed(2)),
+      totalOwedNow: Number(loans.reduce((s, l) => s + summarizeLoan(l).currentBalance, 0).toFixed(2)),
+      note: 'Interest is already inside cash.expenses. Principal paid is cash out that is NOT an expense, so cash in the bank moved by cash.net minus principalPaidInPeriod. totalOwedNow is the liability.',
     },
   })
 }
@@ -531,6 +547,7 @@ export async function listExpenses(args: {
     select: {
       id: true, expenseNumber: true, description: true, category: true, amount: true,
       expenseDate: true, supplier: true, paymentMethod: true,
+      loanPayment: { select: { id: true, loanId: true } },
     },
     orderBy: { expenseDate: 'desc' },
     take: clampLimit(args.limit, 50, 200),
@@ -549,6 +566,8 @@ export async function listExpenses(args: {
       amount: num(e.amount),
       supplier: e.supplier,
       paymentMethod: e.paymentMethod,
+      // Already the interest of a loan payment (managed with the loan tools).
+      ...(e.loanPayment && { loanInterest: { loanId: e.loanPayment.loanId, paymentId: e.loanPayment.id } }),
     })),
   })
 }

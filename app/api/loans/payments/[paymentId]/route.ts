@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
-import { parseDay, parseSplit, summarizeLoan, syncInterestExpense, toPaymentMethod } from '@/lib/loans'
+import { parseDay, parseSplit, summarizeLoan, toPaymentMethod, updateLoanPayment } from '@/lib/loans'
 
 export async function PATCH(request: Request, context: { params: Promise<{ paymentId: string }> }) {
   try {
@@ -16,34 +16,22 @@ export async function PATCH(request: Request, context: { params: Promise<{ payme
     if ('error' in split) return NextResponse.json({ error: split.error }, { status: 400 })
     const paymentDate = parseDay(body.paymentDate)
     if (!paymentDate) return NextResponse.json({ error: 'Payment date is required' }, { status: 400 })
-    const paymentMethod = toPaymentMethod(body.paymentMethod)
-
-    const payment = await prisma.loanPayment.findUnique({ where: { id: paymentId }, include: { loan: true } })
-    if (!payment) return NextResponse.json({ error: 'Payment not found' }, { status: 404 })
-
-    await prisma.$transaction(async tx => {
-      const expenseId = await syncInterestExpense(tx, {
-        expenseId: payment.expenseId,
-        loanName: payment.loan.name,
-        lender: payment.loan.lender,
-        paymentDate,
-        interest: split.interest,
-        paymentMethod,
-        createdById: authUser.id,
-      })
-      await tx.loanPayment.update({
-        where: { id: paymentId },
-        data: { paymentDate, ...split, paymentMethod, notes: String(body.notes ?? '').trim() || null, expenseId },
-      })
+    const result = await updateLoanPayment(paymentId, {
+      paymentDate,
+      split,
+      paymentMethod: toPaymentMethod(body.paymentMethod),
+      notes: String(body.notes ?? '').trim() || null,
+      createdById: authUser.id,
     })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
     logAudit(authUser, 'update', 'loan_payment', paymentId, {
-      loan: payment.loan.name,
-      before: { date: payment.paymentDate, amount: payment.amount, interest: payment.interest, principal: payment.principal },
+      loanId: result.value.loanId,
+      before: result.value.before,
       after: { date: body.paymentDate, ...split },
     })
 
-    const fresh = await prisma.loan.findUniqueOrThrow({ where: { id: payment.loanId }, include: { payments: true } })
+    const fresh = await prisma.loan.findUniqueOrThrow({ where: { id: result.value.loanId }, include: { payments: true } })
     return NextResponse.json(summarizeLoan(fresh))
   } catch (error) {
     console.error('PATCH /api/loans/payments/[paymentId]:', error)

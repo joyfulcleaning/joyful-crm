@@ -91,13 +91,20 @@ Code: `lib/oauth.ts` (the OAuth server), `lib/assistant-tools.ts` (the catalog),
 
 Read: `get_today`, `search_clients`, `get_client`, `list_services`,
 `get_service`, `check_availability`, `list_invoices`, `get_invoice`,
-`business_summary`, `list_staff`, `list_expenses`, `list_inventory`,
+`business_summary`, `list_staff`, `list_expenses`, `list_loans`, `list_inventory`,
 `list_pending_approvals`, plus `search` / `fetch` (the read-only pair ChatGPT
 expects for deep research and company knowledge).
 
 Write: `create_service`, `update_service`, `assign_staff`, `add_service_note`,
 `create_client`, `update_client`, `record_invoice_payment`, `create_expense`,
-`adjust_inventory`.
+`update_expense`, `create_loan`, `update_loan`, `record_loan_payment`,
+`update_loan_payment`, `reclassify_expense_to_loan_payment`, `adjust_inventory`.
+
+Loans (`lib/assistant-loans.ts`, sharing `lib/loans.ts` with the web app): only
+the interest of a payment is an expense — stored as a linked "Loan Interest"
+expense — and the principal lowers the balance. Reclassifying turns the
+original expense row into the interest, so nothing is ever counted twice;
+`record_loan_payment` refuses when a matching unreclassified expense exists.
 
 Two things are handled server-side on purpose, because models get them wrong:
 

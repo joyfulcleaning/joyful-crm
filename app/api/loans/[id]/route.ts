@@ -4,7 +4,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
-import { LOAN_INTEREST_CATEGORY, parseDay, summarizeLoan } from '@/lib/loans'
+import { LOAN_INTEREST_CATEGORY, parseDay, renameInterestExpenses, summarizeLoan } from '@/lib/loans'
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
@@ -46,16 +46,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
     const loan = await prisma.$transaction(async tx => {
       const updated = await tx.loan.update({ where: { id }, data, include: { payments: true } })
-      // Renaming the loan or its lender renames its interest expenses too.
-      if (updated.name !== before.name || updated.lender !== before.lender) {
-        for (const p of updated.payments) {
-          if (!p.expenseId) continue
-          await tx.expense.update({
-            where: { id: p.expenseId },
-            data: { description: `${updated.name} — interest`, supplier: updated.lender },
-          })
-        }
-      }
+      if (updated.name !== before.name || updated.lender !== before.lender) await renameInterestExpenses(tx, id)
       return updated
     })
 

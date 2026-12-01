@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
-import { parseDay, parseSplit, summarizeLoan, syncInterestExpense, toPaymentMethod } from '@/lib/loans'
+import { parseDay, parseSplit, recordLoanPayment, summarizeLoan, toPaymentMethod } from '@/lib/loans'
 
 // Records one payment on a loan. With `fromExpenseId`, an expense that was
 // logged as the whole payment is moved into the loan: that same expense row
@@ -20,49 +20,21 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     if ('error' in split) return NextResponse.json({ error: split.error }, { status: 400 })
     const paymentDate = parseDay(body.paymentDate)
     if (!paymentDate) return NextResponse.json({ error: 'Payment date is required' }, { status: 400 })
-    const paymentMethod = toPaymentMethod(body.paymentMethod)
 
-    const loan = await prisma.loan.findUnique({ where: { id: loanId } })
-    if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 })
-
-    const fromExpenseId: string | null = body.fromExpenseId || null
-    let source: { expenseNumber: number; amount: unknown; description: string } | null = null
-    if (fromExpenseId) {
-      const exp = await prisma.expense.findUnique({
-        where: { id: fromExpenseId },
-        include: { loanPayment: { select: { id: true } }, payrollRecord: { select: { id: true } } },
-      })
-      if (!exp) return NextResponse.json({ error: 'Expense not found' }, { status: 404 })
-      if (exp.loanPayment) return NextResponse.json({ error: 'That expense is already part of a loan payment' }, { status: 409 })
-      if (exp.payrollRecord) return NextResponse.json({ error: 'Payroll expenses cannot be moved to a loan' }, { status: 409 })
-      source = { expenseNumber: exp.expenseNumber, amount: exp.amount, description: exp.description }
-    }
-
-    await prisma.$transaction(async tx => {
-      const expenseId = await syncInterestExpense(tx, {
-        expenseId: fromExpenseId,
-        loanName: loan.name,
-        lender: loan.lender,
-        paymentDate,
-        interest: split.interest,
-        paymentMethod,
-        createdById: authUser.id,
-      })
-      await tx.loanPayment.create({
-        data: {
-          loanId,
-          paymentDate,
-          ...split,
-          paymentMethod,
-          notes: String(body.notes ?? '').trim() || null,
-          expenseId,
-          createdById: authUser.id,
-        },
-      })
+    const result = await recordLoanPayment({
+      loanId,
+      paymentDate,
+      split,
+      paymentMethod: toPaymentMethod(body.paymentMethod),
+      notes: String(body.notes ?? '').trim() || null,
+      fromExpenseId: body.fromExpenseId || null,
+      createdById: authUser.id,
     })
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
 
-    logAudit(authUser, 'create', 'loan_payment', loanId, {
-      loan: loan.name,
+    const { source } = result.value
+    logAudit(authUser, 'create', 'loan_payment', result.value.paymentId, {
+      loanId,
       date: body.paymentDate,
       ...split,
       ...(source && {

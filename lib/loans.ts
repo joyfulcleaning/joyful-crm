@@ -1,4 +1,5 @@
 import type { Prisma, PaymentMethod } from '@prisma/client'
+import { prisma } from './prisma'
 
 // Category given to the interest part of every loan payment. Kept as the
 // expense category so the P&L, analytics, dashboard and the assistant all count
@@ -121,4 +122,145 @@ export function summarizeLoan(loan: LoanWithPayments) {
     principalPaid: principalPaid / 100,
     totalPaid: (interestPaid + principalPaid) / 100,
   }
+}
+
+// ─────────────────────────────────────────────
+// Payment operations, shared by the web API and the ChatGPT connector so the
+// two can never disagree on how a payment touches expenses and the balance.
+// ─────────────────────────────────────────────
+
+type Split = { amount: number; interest: number; principal: number }
+type OpResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
+
+/**
+ * Records one payment on a loan. With `fromExpenseId`, an expense logged as the
+ * whole payment is moved into the loan instead: that same row becomes the
+ * interest expense (keeping its number), so nothing is counted twice.
+ */
+export async function recordLoanPayment(
+  input: {
+    loanId: string
+    paymentDate: Date
+    split: Split
+    paymentMethod: PaymentMethod | null
+    notes: string | null
+    fromExpenseId?: string | null
+    createdById: string
+  },
+): Promise<OpResult<{ paymentId: string; expenseId: string | null; source: { expenseNumber: number; amount: number; description: string } | null }>> {
+  const loan = await prisma.loan.findUnique({ where: { id: input.loanId } })
+  if (!loan) return { ok: false, status: 404, error: 'Loan not found' }
+
+  const fromExpenseId = input.fromExpenseId || null
+  let source: { expenseNumber: number; amount: number; description: string } | null = null
+  if (fromExpenseId) {
+    const exp = await prisma.expense.findUnique({
+      where: { id: fromExpenseId },
+      include: { loanPayment: { select: { id: true } }, payrollRecord: { select: { id: true } } },
+    })
+    if (!exp) return { ok: false, status: 404, error: 'Expense not found' }
+    if (exp.loanPayment) return { ok: false, status: 409, error: `Expense #${exp.expenseNumber} is already part of a loan payment` }
+    if (exp.payrollRecord) return { ok: false, status: 409, error: 'Payroll expenses cannot be moved to a loan' }
+    source = { expenseNumber: exp.expenseNumber, amount: Number(exp.amount), description: exp.description }
+  }
+
+  const value = await prisma.$transaction(async tx => {
+    const expenseId = await syncInterestExpense(tx, {
+      expenseId: fromExpenseId,
+      loanName: loan.name,
+      lender: loan.lender,
+      paymentDate: input.paymentDate,
+      interest: input.split.interest,
+      paymentMethod: input.paymentMethod,
+      createdById: input.createdById,
+    })
+    const payment = await tx.loanPayment.create({
+      data: {
+        loanId: loan.id,
+        paymentDate: input.paymentDate,
+        ...input.split,
+        paymentMethod: input.paymentMethod,
+        notes: input.notes,
+        expenseId,
+        createdById: input.createdById,
+      },
+    })
+    return { paymentId: payment.id, expenseId, source }
+  })
+  return { ok: true, value }
+}
+
+/** Changes a recorded payment and keeps its interest expense in step. */
+export async function updateLoanPayment(
+  paymentId: string,
+  input: { paymentDate: Date; split: Split; paymentMethod: PaymentMethod | null; notes: string | null; createdById: string },
+): Promise<OpResult<{ loanId: string; before: { date: Date; amount: number; interest: number; principal: number } }>> {
+  const payment = await prisma.loanPayment.findUnique({ where: { id: paymentId }, include: { loan: true } })
+  if (!payment) return { ok: false, status: 404, error: 'Payment not found' }
+
+  await prisma.$transaction(async tx => {
+    const expenseId = await syncInterestExpense(tx, {
+      expenseId: payment.expenseId,
+      loanName: payment.loan.name,
+      lender: payment.loan.lender,
+      paymentDate: input.paymentDate,
+      interest: input.split.interest,
+      paymentMethod: input.paymentMethod,
+      createdById: input.createdById,
+    })
+    await tx.loanPayment.update({
+      where: { id: paymentId },
+      data: { paymentDate: input.paymentDate, ...input.split, paymentMethod: input.paymentMethod, notes: input.notes, expenseId },
+    })
+  })
+  return {
+    ok: true,
+    value: {
+      loanId: payment.loanId,
+      before: { date: payment.paymentDate, amount: Number(payment.amount), interest: Number(payment.interest), principal: Number(payment.principal) },
+    },
+  }
+}
+
+/** Renaming a loan or its lender renames its interest expenses too. */
+export async function renameInterestExpenses(tx: Prisma.TransactionClient, loanId: string) {
+  const loan = await tx.loan.findUnique({ where: { id: loanId }, include: { payments: { select: { expenseId: true } } } })
+  if (!loan) return
+  const ids = loan.payments.map(p => p.expenseId).filter((x): x is string => !!x)
+  if (ids.length) {
+    await tx.expense.updateMany({
+      where: { id: { in: ids } },
+      data: { description: `${loan.name} — interest`, supplier: loan.lender },
+    })
+  }
+}
+
+/**
+ * Expenses that look like the same payment logged the old way (same amount,
+ * within a few days, not already part of a loan). Recording a new payment while
+ * one of these exists would count it twice — it should be reclassified instead.
+ */
+export async function findLikelyDuplicateExpenses(
+  paymentDate: Date,
+  amount: number,
+  days = 5,
+) {
+  const span = days * 86400000
+  const rows = await prisma.expense.findMany({
+    where: {
+      amount,
+      expenseDate: { gte: new Date(paymentDate.getTime() - span), lte: new Date(paymentDate.getTime() + span) },
+      loanPayment: { is: null },
+    },
+    select: { id: true, expenseNumber: true, expenseDate: true, amount: true, description: true, category: true },
+    orderBy: { expenseDate: 'asc' },
+  })
+  return rows.map(r => ({
+    id: r.id,
+    number: r.expenseNumber,
+    date: r.expenseDate.toISOString().slice(0, 10),
+    amount: Number(r.amount),
+    description: r.description,
+    category: r.category,
+  }))
 }

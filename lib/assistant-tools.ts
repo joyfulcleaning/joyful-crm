@@ -1,5 +1,6 @@
 import * as read from './assistant-read'
 import * as write from './assistant-write'
+import * as loans from './assistant-loans'
 import { PERIOD_VALUES, type ToolResult, fail } from './assistant-common'
 import { SCOPE_WRITE } from './oauth'
 import type { AuthUser } from './mobile-auth'
@@ -214,6 +215,23 @@ const TOOLS: ToolDef[] = [
     },
     readOnly: true,
     run: args => read.listExpenses(args),
+  },
+  {
+    name: 'list_loans',
+    title: 'List loans',
+    description:
+      'Loans the business is paying down (e.g. a vehicle loan): balance still owed, interest paid vs principal paid, and every payment with its interest/principal split and the expense number of its interest. liabilities.totalOwed is the figure for a balance sheet. Call this before any other loan tool to get loanId / paymentId.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: { type: 'string', description: 'Only this loan.' },
+        status: { type: 'string', enum: ['active', 'paid_off'] },
+        includePayments: { type: 'boolean', description: 'Default true.' },
+      },
+      additionalProperties: false,
+    },
+    readOnly: true,
+    run: args => loans.listLoans(args),
   },
   {
     name: 'list_inventory',
@@ -455,6 +473,149 @@ const TOOLS: ToolDef[] = [
     },
     readOnly: false,
     run: (args, ctx) => write.createExpense(ctx, args),
+  },
+  {
+    name: 'update_expense',
+    title: 'Correct an expense',
+    description:
+      'Change an existing expense (amount, date, category, description, supplier, payment method, notes). Identify it by expenseNumber (the #number in the CRM) or expenseId. Returns a before/after preview first; call again with confirm: true. Not for loan payments logged as expenses: use reclassify_expense_to_loan_payment for those, and update_loan_payment for an expense that is already loan interest.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        expenseNumber: { type: 'number', description: 'e.g. 635 for expense #635.' },
+        expenseId: { type: 'string' },
+        description: { type: 'string' },
+        category: { type: 'string' },
+        amount: { type: 'number' },
+        expenseDate: { type: 'string', description: 'YYYY-MM-DD.' },
+        supplier: { type: 'string' },
+        paymentMethod: { type: 'string', enum: ['cash', 'zelle', 'venmo', 'paypal', 'cashapp', 'check', 'ach', 'card', 'credit_card', 'eft'] },
+        notes: { type: 'string' },
+        confirm: { type: 'boolean', description: 'Required to actually change it.' },
+      },
+      additionalProperties: false,
+    },
+    readOnly: false,
+    destructive: true,
+    run: (args, ctx) => loans.updateExpense(ctx, args),
+  },
+  {
+    name: 'create_loan',
+    title: 'Add a loan',
+    description:
+      'Start tracking a loan so its payments are split into interest (an expense) and principal (reduces the liability). openingBalance is the principal owed right before the first payment you will record on it, as of openingDate. Take it from the lender statement.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'e.g. "Chase Auto - RAV4".' },
+        lender: { type: 'string' },
+        openingBalance: { type: 'number' },
+        openingDate: { type: 'string', description: 'YYYY-MM-DD the opening balance is as of.' },
+        interestRate: { type: 'number', description: 'APR in percent, e.g. 7.49.' },
+        monthlyPayment: { type: 'number' },
+        notes: { type: 'string' },
+      },
+      required: ['name', 'openingBalance', 'openingDate'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    run: (args, ctx) => loans.createLoan(ctx, args),
+  },
+  {
+    name: 'update_loan',
+    title: 'Update a loan',
+    description:
+      'Change a loan: name, lender, opening balance/date (to make the computed balance match the lender statement), rate, monthly payment, status (active / paid_off) or notes. Renaming also renames its interest expenses.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: { type: 'string', description: 'From list_loans.' },
+        name: { type: 'string' },
+        lender: { type: 'string' },
+        openingBalance: { type: 'number' },
+        openingDate: { type: 'string', description: 'YYYY-MM-DD.' },
+        interestRate: { type: 'number' },
+        monthlyPayment: { type: 'number' },
+        status: { type: 'string', enum: ['active', 'paid_off'] },
+        notes: { type: 'string' },
+      },
+      required: ['loanId'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    run: (args, ctx) => loans.updateLoan(ctx, args),
+  },
+  {
+    name: 'record_loan_payment',
+    title: 'Record a loan payment',
+    description:
+      'Record a NEW loan payment that is not in the CRM yet, split into interest and principal (amount = interest + principal, to the cent). The interest becomes a "Loan Interest" expense; the principal only lowers the balance. If the payment was already logged as an expense, do not use this: use reclassify_expense_to_loan_payment. This tool refuses when it finds a matching expense that has not been reclassified, so nothing is counted twice. Returns a preview first; call again with confirm: true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        loanId: { type: 'string', description: 'From list_loans.' },
+        paymentDate: { type: 'string', description: 'YYYY-MM-DD.' },
+        amount: { type: 'number', description: 'Total paid.' },
+        interest: { type: 'number' },
+        principal: { type: 'number' },
+        paymentMethod: { type: 'string', enum: ['cash', 'zelle', 'venmo', 'paypal', 'cashapp', 'check', 'ach', 'card', 'credit_card', 'eft'] },
+        notes: { type: 'string' },
+        allowDuplicate: { type: 'boolean', description: 'Only when the user confirms it is a separate payment from the matching expense or payment that was found.' },
+        confirm: { type: 'boolean', description: 'Required to actually record it.' },
+      },
+      required: ['loanId', 'paymentDate', 'amount', 'interest', 'principal'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    destructive: true,
+    run: (args, ctx) => loans.recordLoanPaymentTool(ctx, args),
+  },
+  {
+    name: 'update_loan_payment',
+    title: 'Correct a loan payment',
+    description:
+      'Fix a recorded loan payment: its date, total or interest/principal split. Its interest expense and the loan balance update with it. Fields left out keep their value; amount must still equal interest + principal. Returns a preview first; call again with confirm: true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paymentId: { type: 'string', description: 'From list_loans.' },
+        paymentDate: { type: 'string', description: 'YYYY-MM-DD.' },
+        amount: { type: 'number' },
+        interest: { type: 'number' },
+        principal: { type: 'number' },
+        paymentMethod: { type: 'string', enum: ['cash', 'zelle', 'venmo', 'paypal', 'cashapp', 'check', 'ach', 'card', 'credit_card', 'eft'] },
+        notes: { type: 'string' },
+        confirm: { type: 'boolean', description: 'Required to actually change it.' },
+      },
+      required: ['paymentId'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    destructive: true,
+    run: (args, ctx) => loans.updateLoanPaymentTool(ctx, args),
+  },
+  {
+    name: 'reclassify_expense_to_loan_payment',
+    title: 'Move an expense into a loan',
+    description:
+      'For a loan payment that was logged whole as an expense (e.g. a car payment under "Vehicle"): turns it into a loan payment without creating a second record. The same expense keeps its number but becomes only the interest ("Loan Interest"); the principal stops being an expense and lowers the loan balance. The payment total is the expense amount, so interest + principal must equal it. Correct a wrong amount with update_expense first. Returns a preview first; call again with confirm: true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        expenseNumber: { type: 'number', description: 'e.g. 800 for expense #800.' },
+        expenseId: { type: 'string' },
+        loanId: { type: 'string', description: 'From list_loans.' },
+        interest: { type: 'number' },
+        principal: { type: 'number' },
+        paymentDate: { type: 'string', description: 'YYYY-MM-DD; defaults to the expense date.' },
+        confirm: { type: 'boolean', description: 'Required to actually move it.' },
+      },
+      required: ['loanId', 'interest', 'principal'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+    destructive: true,
+    run: (args, ctx) => loans.reclassifyExpenseToLoanPayment(ctx, args),
   },
   {
     name: 'adjust_inventory',
