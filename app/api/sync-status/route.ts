@@ -46,7 +46,18 @@ export async function GET(request: Request) {
     authUser.role === 'admin' ? prisma.staffAbsence.count({ where: { status: 'pending' } }) : 0,
   ])
 
+  // Loans are admin-only; staff never poll them.
+  let loans = ''
+  if (authUser.role === 'admin') {
+    const [l, p] = await Promise.all([
+      prisma.loan.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+      prisma.loanPayment.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    ])
+    loans = `${sig(l)}|${sig(p)}`
+  }
+
   return NextResponse.json({
+    loans,
     services: sig(services),
     expenses: sig(expenses),
     invoices: sig(invoices),

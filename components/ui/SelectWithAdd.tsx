@@ -11,13 +11,15 @@ interface Props {
   className?: string
   addLabel?: string
   capitalize?: boolean
+  /** Display text for a stored value (e.g. a translation); the value itself is what gets saved. */
+  getLabel?: (v: string) => string
 }
 
 const UPPERCASE_OPTS: Record<string, string> = { eft: 'EFT', ach: 'ACH', credit_card: 'Credit Card' }
 function cap(s: string) { return s ? (UPPERCASE_OPTS[s.toLowerCase()] ?? s.charAt(0).toUpperCase() + s.slice(1)) : s }
 
 export default function SelectWithAdd({
-  value, onChange, options, storageKey, placeholder, className, addLabel = 'option', capitalize = true,
+  value, onChange, options, storageKey, placeholder, className, addLabel = 'option', capitalize = true, getLabel,
 }: Props) {
   const [custom, setCustom] = useState<string[]>(() => {
     if (typeof window === 'undefined') return []
@@ -26,7 +28,15 @@ export default function SelectWithAdd({
   const [adding, setAdding] = useState(false)
   const [input, setInput] = useState('')
 
-  const all = [...options, ...custom]
+  // Case-insensitive de-dupe: a custom entry that later became a built-in option
+  // (or a value saved elsewhere) must not show twice.
+  const seen = new Set<string>()
+  const all = [...options, ...custom, ...(value ? [value] : [])].filter(o => {
+    const k = o.toLowerCase()
+    if (!o || seen.has(k)) return false
+    seen.add(k)
+    return true
+  })
 
   function handleSelect(v: string) {
     if (v === '__add__') { setAdding(true); setInput(''); return }
@@ -36,6 +46,9 @@ export default function SelectWithAdd({
   function confirm() {
     const trimmed = input.trim()
     if (!trimmed) { setAdding(false); return }
+    // Typing an option that already exists just selects it.
+    const existing = [...options, ...custom].find(o => o.toLowerCase() === trimmed.toLowerCase())
+    if (existing) { onChange(existing); setAdding(false); return }
     const updated = [...custom, trimmed]
     setCustom(updated)
     try { localStorage.setItem(`_sel_${storageKey}`, JSON.stringify(updated)) } catch {}
@@ -80,7 +93,7 @@ export default function SelectWithAdd({
     <select value={value} onChange={e => handleSelect(e.target.value)} className={className}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
       {all.map(o => (
-        <option key={o} value={o}>{capitalize ? cap(o) : o}</option>
+        <option key={o} value={o}>{getLabel ? getLabel(o) : capitalize ? cap(o) : o}</option>
       ))}
       <option value="__add__">+ Add {addLabel}…</option>
     </select>

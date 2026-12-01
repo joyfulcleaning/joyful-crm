@@ -4,6 +4,15 @@ import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
 
+// The interest expense of a loan payment belongs to that payment: changing or
+// removing it here would leave the loan's split and balance wrong.
+async function loanManaged(id: string) {
+  const link = await prisma.loanPayment.findUnique({ where: { expenseId: id }, select: { id: true } })
+  return link
+    ? NextResponse.json({ error: 'This expense is the interest of a loan payment. Edit it in Finances → Loans.' }, { status: 409 })
+    : null
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -13,6 +22,8 @@ export async function PATCH(
     if (!authUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id } = await context.params
+    const blocked = await loanManaged(id)
+    if (blocked) return blocked
     const body = await request.json()
     const data: any = {}
     if (body.description   !== undefined) data.description   = body.description
@@ -44,6 +55,8 @@ export async function DELETE(
     if (!authUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id } = await context.params
+    const blocked = await loanManaged(id)
+    if (blocked) return blocked
     const expense = await prisma.expense.delete({ where: { id } })
 
     logAudit(authUser, 'delete', 'expense', id, {

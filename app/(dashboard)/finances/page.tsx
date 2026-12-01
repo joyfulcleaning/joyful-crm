@@ -16,6 +16,7 @@ import { useSyncPoll } from '@/lib/useSyncPoll'
 import ServiceModal, { TIME_SLOTS } from '@/components/modals/ServiceModal'
 import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
 import ErrorBanner from '@/components/ErrorBanner'
+import LoansTab, { type ConvertExpense } from '@/components/finances/LoansTab'
 import { useI18n } from '@/lib/i18n'
 import { computeInvoiceAmounts } from '@/lib/invoice-amounts'
 
@@ -255,8 +256,26 @@ export default function FinancesPage() {
   const [expCatFilter, setExpCatFilter] = useState('all')
   const [expReceiptFilter, setExpReceiptFilter] = useState('all')
   const [expSearch, setExpSearch] = useState('')
+  type ExpSortKey = 'number' | 'date' | 'description' | 'category' | 'supplier' | 'payment' | 'amount' | 'receipt'
+  const [expSort, setExpSort] = useState<{ key: ExpSortKey; dir: 1 | -1 }>(() => {
+    try {
+      const s = typeof window !== 'undefined' && localStorage.getItem('joyful_exp_sort')
+      if (s) return JSON.parse(s)
+    } catch {}
+    return { key: 'date', dir: -1 }
+  })
+  useEffect(() => {
+    try { localStorage.setItem('joyful_exp_sort', JSON.stringify(expSort)) } catch {}
+  }, [expSort])
+  // Text columns start A→Z; numbers, dates and receipt start highest/newest first.
+  const toggleExpSort = (key: ExpSortKey) =>
+    setExpSort(prev => prev.key === key
+      ? { key, dir: (prev.dir * -1) as 1 | -1 }
+      : { key, dir: ['description', 'category', 'supplier', 'payment'].includes(key) ? 1 : -1 })
   const [expDateFrom, setExpDateFrom] = useState('')
   const [expDateTo, setExpDateTo] = useState('')
+  // An expense logged as a whole loan payment, on its way to the Loans tab to be split.
+  const [loanConvert, setLoanConvert] = useState<ConvertExpense | null>(null)
 
   // ── Add Expense Modal ──
   const [addExpOpen, setAddExpOpen] = useState(false)
@@ -785,22 +804,93 @@ export default function FinancesPage() {
   }
 
   // ── Expense handlers ──
-  const EXP_CATEGORIES = ['Supplies', 'Equipment', 'Fuel', 'Payroll', 'Marketing', 'Vehicle', 'Software', 'Other']
+  const EXP_CATEGORIES = ['Supplies', 'Equipment', 'Fuel', 'Payroll', 'Marketing', 'Vehicle', 'Software', 'Loan Interest', 'Other']
+  // Built-in categories plus every category already in use, so one added on
+  // another device (or by the assistant) shows up here too.
+  const expenseCategoryOptions = (() => {
+    const seen = new Set(EXP_CATEGORIES.map(c => c.toLowerCase()))
+    const extra: string[] = []
+    for (const c of [...expenses.map(e => e.category), ...recurring.map(r => r.category)]) {
+      if (c && !seen.has(String(c).toLowerCase())) { seen.add(String(c).toLowerCase()); extra.push(c) }
+    }
+    return [...EXP_CATEGORIES, ...extra.sort((a, b) => a.localeCompare(b))]
+  })()
+  const catOptionLabel = (c: string) => t.financesPage.expenseCategories[c] || c
+
+  function moveExpenseToLoan(exp: any) {
+    setLoanConvert({
+      id: exp.id, expenseNumber: exp.expenseNumber, amount: exp.amount,
+      expenseDate: exp.expenseDate, paymentMethod: exp.paymentMethod, description: exp.description,
+    })
+    setActiveTab('loans')
+  }
+
+  // Lowercase and drop accents so "credito" finds "Crédito".
+  const normSearch = (s: unknown) =>
+    String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+
+  const expPaymentLabel = (e: any) =>
+    e.paymentMethod ? (t.financesPage.paymentMethods[e.paymentMethod] || e.paymentMethod.replace(/_/g, ' ')) : ''
+  const expCategoryLabel = (e: any) => t.financesPage.expenseCategories[e.category] || e.category || ''
+
+  // Everything a row shows (plus notes), so the search finds what the user sees.
+  const expSearchText = (e: any) => {
+    const amount = Number(e.amount)
+    return normSearch([
+      `#${e.expenseNumber}`,
+      e.expenseDate ? formatDate(e.expenseDate) : '',
+      e.expenseDate ? String(e.expenseDate).split('T')[0] : '',
+      e.description, e.category, expCategoryLabel(e),
+      e.supplier, e.paymentMethod, expPaymentLabel(e),
+      isNaN(amount) ? '' : `${amount} ${amount.toFixed(2)} ${fmt(amount)}`,
+      e.notes, e.recurringSource?.name,
+    ].join(' | '))
+  }
 
   const filteredExpenses = expenses.filter(e => {
     if (expCatFilter !== 'all' && e.category !== expCatFilter) return false
     if (expReceiptFilter === 'yes' && !e.receiptUrl) return false
     if (expReceiptFilter === 'no' && e.receiptUrl) return false
-    if (expSearch) {
-      const q = expSearch.toLowerCase()
-      if (!e.description?.toLowerCase().includes(q) && !e.supplier?.toLowerCase().includes(q)) return false
+    if (expSearch.trim()) {
+      // Every word must appear somewhere in the row, in any order.
+      const text = expSearchText(e)
+      const words = normSearch(expSearch).split(/\s+/).filter(Boolean)
+      if (!words.every(w => text.includes(w))) return false
     }
     if (expDateFrom || expDateTo) {
-      const d = new Date(e.expenseDate).toISOString().split('T')[0]
+      const d = String(e.expenseDate).split('T')[0]
       if (expDateFrom && d < expDateFrom) return false
       if (expDateTo && d > expDateTo) return false
     }
     return true
+  })
+
+  const expSortVal = (e: any, key: ExpSortKey): string | number => {
+    switch (key) {
+      case 'number':      return Number(e.expenseNumber) || 0
+      case 'date':        return String(e.expenseDate || '')
+      case 'description': return normSearch(e.description)
+      case 'category':    return normSearch(expCategoryLabel(e))
+      case 'supplier':    return normSearch(e.supplier)
+      case 'payment':     return normSearch(expPaymentLabel(e))
+      case 'amount':      return Number(e.amount) || 0
+      case 'receipt':     return e.receiptUrl ? 1 : 0
+    }
+  }
+
+  const sortedExpenses = [...filteredExpenses].sort((a, b) => {
+    const av = expSortVal(a, expSort.key)
+    const bv = expSortVal(b, expSort.key)
+    // Blank text values always go last, whichever direction.
+    if (av === '' && bv !== '') return 1
+    if (bv === '' && av !== '') return -1
+    let cmp = typeof av === 'number' && typeof bv === 'number'
+      ? av - bv
+      : String(av).localeCompare(String(bv))
+    // Same value: newest first, so ties stay in a predictable order.
+    if (cmp === 0) cmp = (Number(b.expenseNumber) || 0) - (Number(a.expenseNumber) || 0)
+    else cmp *= expSort.dir
+    return cmp
   })
 
   const hasDateFilter = !!(expDateFrom || expDateTo)
@@ -1745,6 +1835,7 @@ export default function FinancesPage() {
     { key: 'expenses',  label: `📦 ${t.financesPage.tabs.expenses}`  },
     { key: 'inventory', label: `🗂 ${t.financesPage.tabs.inventory}` },
     { key: 'assets',    label: `🏢 ${t.financesPage.tabs.assets}`    },
+    ...(isAdmin ? [{ key: 'loans', label: `🏦 ${t.financesPage.tabs.loans}` }] : []),
   ]
 
   // ── Estimate helpers ──
@@ -2839,7 +2930,7 @@ export default function FinancesPage() {
                 <select value={expCatFilter} onChange={e => setExpCatFilter(e.target.value)}
                   className="px-2 py-1.5 bg-[#0d0f14] border border-[#2a2f3d] rounded-lg text-[10px] text-[#9ca3af] focus:outline-none focus:border-[#4f8ef7] transition-colors">
                   <option value="all">{t.financesPage.expenses.allCategories}</option>
-                  {EXP_CATEGORIES.map(c => <option key={c} value={c}>{t.financesPage.expenseCategories[c] || c}</option>)}
+                  {expenseCategoryOptions.map(c => <option key={c} value={c}>{catOptionLabel(c)}</option>)}
                 </select>
                 {/* Receipt filter */}
                 <select value={expReceiptFilter} onChange={e => setExpReceiptFilter(e.target.value)}
@@ -2857,21 +2948,46 @@ export default function FinancesPage() {
             <table className="w-full">
               <thead>
                 <tr className="bg-[#1e2330]">
-                  {['#', t.financesPage.cols.date, t.financesPage.cols.description, t.financesPage.cols.category, t.financesPage.expenses.colProvider, t.financesPage.cols.payment, t.financesPage.cols.amount, t.financesPage.expenses.colReceipt, ''].map(h => (
-                    <th key={h} className="text-left text-[10px] font-bold text-[#6b7280] uppercase tracking-wider px-4 py-2.5">{h}</th>
+                  {([
+                    { key: 'number', label: '#' },
+                    { key: 'date', label: t.financesPage.cols.date },
+                    { key: 'description', label: t.financesPage.cols.description },
+                    { key: 'category', label: t.financesPage.cols.category },
+                    { key: 'supplier', label: t.financesPage.expenses.colProvider },
+                    { key: 'payment', label: t.financesPage.cols.payment },
+                    { key: 'amount', label: t.financesPage.cols.amount },
+                    { key: 'receipt', label: t.financesPage.expenses.colReceipt },
+                    { key: null, label: '' },
+                  ] as { key: ExpSortKey | null; label: string }[]).map((h, i) => (
+                    <th key={h.key ?? `blank-${i}`} className="text-left text-[10px] font-bold text-[#6b7280] uppercase tracking-wider px-4 py-2.5">
+                      {h.key ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpSort(h.key!)}
+                          className={`flex items-center gap-1 uppercase tracking-wider hover:text-[#e8eaf0] transition-colors ${expSort.key === h.key ? 'text-[#4f8ef7]' : ''}`}
+                        >
+                          {h.label}
+                          <span className="text-[8px]">{expSort.key === h.key ? (expSort.dir === 1 ? '▲' : '▼') : '↕'}</span>
+                        </button>
+                      ) : h.label}
+                    </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {filteredExpenses.length === 0 ? (
+                {sortedExpenses.length === 0 ? (
                   <tr><td colSpan={9} className="text-center py-10 text-[#6b7280] text-xs">{t.financesPage.expenses.noExpensesFound}</td></tr>
-                ) : filteredExpenses.map((exp: any) => (
+                ) : sortedExpenses.map((exp: any) => (
                   <tr key={exp.id} className="border-t border-[#2a2f3d]/50 hover:bg-white/[0.04]">
                     <td className="px-4 py-2.5 text-[10px] text-[#6b7280] font-mono">#{exp.expenseNumber}</td>
                     <td className="px-4 py-2.5 text-xs text-[#9ca3af]">{formatDate(exp.expenseDate)}</td>
                     <td className="px-4 py-2.5 text-xs text-[#e8eaf0] max-w-[180px] truncate">{exp.description}</td>
                     <td className="px-4 py-2.5">
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[rgba(79,142,247,0.1)] text-[#4f8ef7]">{t.financesPage.expenseCategories[exp.category] || exp.category || '—'}</span>
+                      {exp.loanPayment && (
+                        <span title={t.financesPage.expenses.managedByLoan}
+                          className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[rgba(245,158,11,0.12)] text-[#f59e0b]">🏦 {t.financesPage.expenses.loanBadge}</span>
+                      )}
                     </td>
                     <td className="px-4 py-2.5 text-xs text-[#6b7280]">{exp.supplier || '—'}</td>
                     <td className="px-4 py-2.5 text-xs text-[#6b7280] capitalize">{exp.paymentMethod ? (t.financesPage.paymentMethods[exp.paymentMethod] || exp.paymentMethod.replace(/_/g, ' ')) : '—'}</td>
@@ -2886,12 +3002,22 @@ export default function FinancesPage() {
                       }
                     </td>
                     <td className="px-4 py-2.5">
-                      <div className="flex gap-1">
-                        <button onClick={() => openEditExpense(exp)}
-                          className="text-[10px] text-[#4f8ef7] hover:text-[#3a7ee0] px-1.5 py-1 rounded bg-[#1e2330]">✏️</button>
-                        <button onClick={() => handleDeleteExpense(exp.id)}
-                          className="text-[10px] text-[#f87171] hover:text-[#ef4444] px-1.5 py-1 rounded bg-[#1e2330]">🗑</button>
-                      </div>
+                      {exp.loanPayment ? (
+                        // Its amount is the interest of a loan payment: it changes only from the loan.
+                        <button onClick={() => setActiveTab('loans')} title={t.financesPage.expenses.managedByLoan}
+                          className="text-[10px] text-[#f59e0b] hover:text-[#fbbf24] px-1.5 py-1 rounded bg-[#1e2330]">🏦 →</button>
+                      ) : (
+                        <div className="flex gap-1">
+                          <button onClick={() => openEditExpense(exp)}
+                            className="text-[10px] text-[#4f8ef7] hover:text-[#3a7ee0] px-1.5 py-1 rounded bg-[#1e2330]">✏️</button>
+                          {isAdmin && (
+                            <button onClick={() => moveExpenseToLoan(exp)} title={t.financesPage.expenses.moveToLoan}
+                              className="text-[10px] px-1.5 py-1 rounded bg-[#1e2330] hover:bg-[#2a2f3d]">🏦</button>
+                          )}
+                          <button onClick={() => handleDeleteExpense(exp.id)}
+                            className="text-[10px] text-[#f87171] hover:text-[#ef4444] px-1.5 py-1 rounded bg-[#1e2330]">🗑</button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -2929,9 +3055,7 @@ export default function FinancesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.category}</label>
-                      <select value={addExpForm.category} onChange={e => setAddExpForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
-                        {EXP_CATEGORIES.map(c => <option key={c} value={c}>{t.financesPage.expenseCategories[c] || c}</option>)}
-                      </select>
+                      <SelectWithAdd value={addExpForm.category} onChange={v => setAddExpForm(f => ({ ...f, category: v }))} options={expenseCategoryOptions} storageKey="expenseCategory" addLabel={t.financesPage.expenses.addCategory} getLabel={catOptionLabel} className={inputCls} />
                     </div>
                     <div>
                       <label className={labelCls}>{t.financesPage.invoices.paymentMethod}</label>
@@ -2989,9 +3113,7 @@ export default function FinancesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.category}</label>
-                      <select value={editExpForm.category} onChange={e => setEditExpForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
-                        {EXP_CATEGORIES.map(c => <option key={c} value={c}>{t.financesPage.expenseCategories[c] || c}</option>)}
-                      </select>
+                      <SelectWithAdd value={editExpForm.category} onChange={v => setEditExpForm(f => ({ ...f, category: v }))} options={expenseCategoryOptions} storageKey="expenseCategory" addLabel={t.financesPage.expenses.addCategory} getLabel={catOptionLabel} className={inputCls} />
                     </div>
                     <div>
                       <label className={labelCls}>{t.financesPage.invoices.paymentMethod}</label>
@@ -3039,9 +3161,7 @@ export default function FinancesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.category}</label>
-                      <select value={editRecForm.category} onChange={e => setEditRecForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
-                        {EXP_CATEGORIES.map(c => <option key={c} value={c}>{t.financesPage.expenseCategories[c] || c}</option>)}
-                      </select>
+                      <SelectWithAdd value={editRecForm.category} onChange={v => setEditRecForm(f => ({ ...f, category: v }))} options={expenseCategoryOptions} storageKey="expenseCategory" addLabel={t.financesPage.expenses.addCategory} getLabel={catOptionLabel} className={inputCls} />
                     </div>
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.amount}</label>
@@ -3118,9 +3238,7 @@ export default function FinancesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.category}</label>
-                      <select value={addRecForm.category} onChange={e => setAddRecForm(f => ({ ...f, category: e.target.value }))} className={inputCls}>
-                        {EXP_CATEGORIES.map(c => <option key={c} value={c}>{t.financesPage.expenseCategories[c] || c}</option>)}
-                      </select>
+                      <SelectWithAdd value={addRecForm.category} onChange={v => setAddRecForm(f => ({ ...f, category: v }))} options={expenseCategoryOptions} storageKey="expenseCategory" addLabel={t.financesPage.expenses.addCategory} getLabel={catOptionLabel} className={inputCls} />
                     </div>
                     <div>
                       <label className={labelCls}>{t.financesPage.cols.amount} <span className="text-[#f87171]">*</span></label>
@@ -3535,6 +3653,15 @@ export default function FinancesPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* ── Loans Tab ── */}
+      {activeTab === 'loans' && isAdmin && (
+        <LoansTab
+          convertExpense={loanConvert}
+          onConvertHandled={() => setLoanConvert(null)}
+          onExpensesChanged={loadData}
+        />
       )}
 
       {activeTab === 'assets' && (

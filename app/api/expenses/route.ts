@@ -35,7 +35,10 @@ export async function GET(request: Request) {
     const expenses = await prisma.expense.findMany({
       where,
       orderBy: { expenseDate: 'desc' },
-      include: { recurringSource: { select: { name: true } } },
+      include: {
+        recurringSource: { select: { name: true } },
+        loanPayment: { select: { id: true, loanId: true } },
+      },
     })
     return NextResponse.json(expenses)
   } catch (error) {

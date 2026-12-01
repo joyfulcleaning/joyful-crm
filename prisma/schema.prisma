@@ -639,8 +639,52 @@ model Expense {
   createdBy       User               @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
   recurringSource RecurringExpense?  @relation(fields: [recurringId], references: [id])
   payrollRecord   PayrollRecord?
+  loanPayment     LoanPayment?
 
   @@map("expenses")
+}
+
+// A loan the business is paying down (e.g. a vehicle loan). Only the interest
+// of each payment is an expense; the principal reduces what is owed.
+model Loan {
+  id             String        @id @default(uuid())
+  name           String
+  lender         String?
+  // Principal still owed right before the first payment recorded here.
+  openingBalance Decimal       @db.Decimal(12, 2)
+  openingDate    DateTime      @db.Date
+  interestRate   Decimal?      @db.Decimal(6, 3)
+  monthlyPayment Decimal?      @db.Decimal(10, 2)
+  status         String        @default("active")
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  payments       LoanPayment[]
+
+  @@map("loans")
+}
+
+// One payment, split on a single line: amount = interest + principal. The
+// interest lives on as a "Loan Interest" expense (expenseId) so every report
+// that sums expenses picks it up; the principal never becomes an expense.
+model LoanPayment {
+  id            String         @id @default(uuid())
+  loanId        String
+  paymentDate   DateTime       @db.Date
+  amount        Decimal        @db.Decimal(10, 2)
+  interest      Decimal        @db.Decimal(10, 2)
+  principal     Decimal        @db.Decimal(10, 2)
+  paymentMethod PaymentMethod?
+  notes         String?
+  expenseId     String?        @unique
+  createdById   String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  loan          Loan           @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  expense       Expense?       @relation(fields: [expenseId], references: [id])
+
+  @@index([loanId, paymentDate])
+  @@map("loan_payments")
 }
 
 model RecurringExpense {
