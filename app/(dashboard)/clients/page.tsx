@@ -1,205 +1,21 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Search, Building2, Home, Layers, Pencil, Trash2, Users, X } from 'lucide-react'
-import ClientModal from '@/components/modals/ClientModal'
-import ClientDetailModal from '@/components/modals/ClientDetailModal'
-import ManagementModal, { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS } from '@/components/modals/ManagementModal'
+import { Plus, Home, Layers, Pencil, Trash2, Users, LayoutGrid, Table2 } from 'lucide-react'
+import ClientsTab from '@/components/clients/ClientsTab'
+import ManagementModal, { PRICE_FIELDS } from '@/components/modals/ManagementModal'
 import ConfirmModal from '@/components/modals/ConfirmModal'
 import ErrorBanner from '@/components/ErrorBanner'
+import ViewSwitcher, { usePersistentChoice } from '@/components/ui/ViewSwitcher'
 import { fetchJsonOrThrow } from '@/lib/fetchJson'
 import { useI18n } from '@/lib/i18n'
 
-// ─── Clients Tab ──────────────────────────────────────────────────────────────
-function ClientsTab() {
-  const { t } = useI18n()
-  const [clients, setClients] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState<string | null>(null)
-  const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState('active')
-  const [modalOpen, setModalOpen] = useState(false)
-  const [selectedClient, setSelectedClient] = useState<any>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
-
-  function loadClients() {
-    fetchJsonOrThrow('/api/clients')
-      .then(data => {
-        setClients(data)
-        setLoadError(null)
-        setLoading(false)
-        setSelectedClient((prev: any) => prev ? (data.find((c: any) => c.id === prev.id) ?? prev) : null)
-      })
-      .catch((err) => { setLoadError(err.message || t.clientsPage.loadClientsError); setLoading(false) })
-  }
-
-  useEffect(() => { loadClients() }, [])
-
-  const filtered = clients.filter(c => {
-    const matchSearch = !search ||
-      c.name?.toLowerCase().includes(search.toLowerCase()) ||
-      c.email?.toLowerCase().includes(search.toLowerCase()) ||
-      c.address?.toLowerCase().includes(search.toLowerCase())
-    const matchFilter =
-      filter === 'all' ||
-      (filter === 'residential' && c.type === 'residential') ||
-      (filter === 'commercial' && c.type === 'commercial') ||
-      (filter === 'active' && c.status === 'active') ||
-      (filter === 'inactive' && c.status === 'inactive')
-    return matchSearch && matchFilter
-  })
-
-  const initials = (name: string) =>
-    name?.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
-
-  return (
-    <div className="space-y-4">
-      {loadError && <ErrorBanner message={loadError} onRetry={loadClients} />}
-      {/* Actions bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
-            <input
-              type="text"
-              placeholder={t.clientsPage.searchPlaceholder}
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="pl-8 pr-7 py-1.5 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] placeholder-[var(--muted)] focus:outline-none focus:border-[var(--accent)] w-48"
-            />
-            {search && (
-              <button type="button" onClick={() => setSearch('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--text)] transition-colors">
-                <X size={12} />
-              </button>
-            )}
-          </div>
-        </div>
-        <button
-          onClick={() => setModalOpen(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-[var(--accent)] hover:opacity-90 text-white text-sm font-semibold rounded-lg transition-all">
-          <Plus size={15} />
-          {t.clientsPage.newClient}
-        </button>
-      </div>
-
-      {/* Filter chips */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {[
-          { key: 'all', label: t.clientsPage.filterAll },
-          { key: 'residential', label: t.clientsPage.filterResidential },
-          { key: 'commercial', label: t.clientsPage.filterCommercial },
-          { key: 'active', label: t.clientsPage.filterActive },
-          { key: 'inactive', label: t.clientsPage.filterInactive },
-        ].map(f => (
-          <button
-            key={f.key}
-            onClick={() => setFilter(f.key)}
-            className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-              filter === f.key
-                ? 'bg-[rgba(74,63,176,0.12)] border-[var(--accent)] text-[var(--accent)]'
-                : 'bg-transparent border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Cards */}
-      {loading ? (
-        <div className="text-center py-10 text-[var(--muted)] text-xs">{t.clientsPage.loading}</div>
-      ) : (
-        <div className="grid grid-cols-3 gap-3">
-          {filtered.map((c: any) => {
-            const isCommercial = c.type === 'commercial'
-            const avatarBg = isCommercial ? 'rgba(56,217,169,0.15)' : 'rgba(74,63,176,0.15)'
-            const avatarColor = isCommercial ? '#38d9a9' : 'var(--accent)'
-            const typeColor = avatarColor
-
-            return (
-              <div
-                key={c.id}
-                onClick={() => { setSelectedClient(c); setDetailOpen(true) }}
-                className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-4 hover:border-[var(--accent)] hover:translate-y-[-1px] transition-all cursor-pointer"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold flex-shrink-0"
-                    style={{ background: avatarBg, color: avatarColor }}>
-                    {initials(c.name)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-[var(--text)] truncate">{c.name}</div>
-                    <div className="flex items-center gap-1 mt-0.5">
-                      {isCommercial ? <Building2 size={10} style={{ color: typeColor }} /> : <Home size={10} style={{ color: typeColor }} />}
-                      <span className="text-[10px] font-semibold capitalize" style={{ color: typeColor }}>{c.type}</span>
-                    </div>
-                    {c.management && (
-                      <div className="flex items-center gap-1 mt-0.5">
-                        <Layers size={9} className="text-[var(--accent)]" />
-                        <span className="text-[10px] text-[var(--accent)]">{c.management.name}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className={`w-2 h-2 rounded-full flex-shrink-0 mt-1 ${c.status === 'active' ? 'bg-[#38d9a9]' : 'bg-[var(--muted)]'}`} />
-                </div>
-
-                <div className="mt-3 space-y-1">
-                  {c.address && <div className="text-[10px] text-[var(--muted)] truncate">📍 {c.address}</div>}
-                  {c.phone && <div className="text-[10px] text-[var(--muted)]">📞 {c.phone}</div>}
-                  {c.contactName && (
-                    <div className="text-[10px] text-[var(--muted)] truncate">
-                      👤 {c.contactName}{c.contactPhone ? ` · ${c.contactPhone}` : ''}
-                    </div>
-                  )}
-                  {c.frequency && <div className="text-[10px] text-[var(--muted)]">🗓 {c.frequency?.replace('_', '-')}</div>}
-                  {c.priceRef && Object.keys(c.priceRef).length > 0 && (
-                    <div className="text-[10px] text-[var(--muted)]">
-                      💰 {Object.entries(c.priceRef)
-                        .filter(([, v]) => v)
-                        .slice(0, 3)
-                        .map(([k, v]) => {
-                          const label = PRICE_FIELDS.find(f => f.key === k)?.label ?? PRIVATE_CUSTOMER_FIELDS.find(f => f.key === k)?.label ?? k
-                          return `${label}: ${isNaN(Number(v)) ? v : `$${v}`}`
-                        })
-                        .join(' · ')}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-
-          <div
-            onClick={() => setModalOpen(true)}
-            className="bg-[var(--surface)] border border-dashed border-[var(--border)] rounded-xl p-4 flex flex-col items-center justify-center gap-2 hover:border-[var(--accent)] transition-all cursor-pointer min-h-32"
-          >
-            <div className="w-8 h-8 rounded-full bg-[rgba(74,63,176,0.1)] flex items-center justify-center">
-              <Plus size={16} className="text-[var(--accent)]" />
-            </div>
-            <span className="text-xs font-semibold text-[var(--muted)]">{t.clientsPage.newClient}</span>
-          </div>
-        </div>
-      )}
-
-      {!loading && (
-        <div className="text-xs text-[var(--muted)]">{t.clientsPage.showingCount(filtered.length, clients.length)}</div>
-      )}
-
-      <ClientModal open={modalOpen} onClose={() => setModalOpen(false)} onSuccess={loadClients} />
-      <ClientDetailModal
-        client={selectedClient}
-        open={detailOpen}
-        onClose={() => { setDetailOpen(false); setSelectedClient(null) }}
-        onSuccess={loadClients}
-      />
-    </div>
-  )
-}
+const MGMT_VIEWS = ['cards', 'table'] as const
 
 // ─── Management Tab ───────────────────────────────────────────────────────────
 function ManagementTab() {
   const { t } = useI18n()
+  const [mView, setMView] = usePersistentChoice<typeof MGMT_VIEWS[number]>('management-view', MGMT_VIEWS, 'cards')
   const [managements, setManagements] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -228,7 +44,15 @@ function ManagementTab() {
   return (
     <div className="space-y-4">
       {loadError && <ErrorBanner message={loadError} onRetry={loadManagements} />}
-      <div className="flex items-center justify-end">
+      <div className="flex items-center justify-between">
+        <ViewSwitcher
+          value={mView}
+          onChange={setMView}
+          options={[
+            { key: 'cards', label: t.views.cards, icon: <LayoutGrid size={13} /> },
+            { key: 'table', label: t.views.table, icon: <Table2 size={13} /> },
+          ]}
+        />
         <button
           onClick={() => { setEditing(null); setModalOpen(true) }}
           className="flex items-center gap-2 px-4 py-2 bg-[var(--accent)] hover:opacity-90 text-white text-sm font-semibold rounded-lg transition-all">
@@ -244,6 +68,70 @@ function ManagementTab() {
           <Layers size={32} className="mx-auto mb-3 opacity-30" />
           <p className="text-sm font-semibold">{t.clientsPage.noManagementsTitle}</p>
           <p className="text-xs mt-1">{t.clientsPage.noManagementsHint}</p>
+        </div>
+      ) : mView === 'table' ? (
+        <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-x-auto">
+          <table className="w-full">
+            <thead>
+              <tr className="bg-[var(--surface2)] border-b border-[var(--border)]">
+                {[t.views.mgmtCols.name, t.views.mgmtCols.clients, t.views.mgmtCols.conditions, t.views.mgmtCols.notes, ''].map((h, i) => (
+                  <th key={i} className="px-4 py-2.5 text-left text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider whitespace-nowrap">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {managements.map(mgmt => {
+                const active = PRICE_FIELDS.filter(f =>
+                  mgmt.priceConditions?.[f.key]?.active && mgmt.priceConditions?.[f.key]?.value
+                )
+                return (
+                  <tr key={mgmt.id} className="border-b border-[var(--border)]/50 last:border-0 hover:bg-[rgba(74,63,176,0.04)] align-top">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <Layers size={13} className="text-[var(--accent)]" />
+                        <span className="text-xs font-bold text-[var(--text)]">{mgmt.name}</span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-[var(--text)] font-mono">{mgmt._count?.clients ?? 0}</td>
+                    <td className="px-4 py-3">
+                      {active.length === 0 ? <span className="text-xs text-[var(--muted)]">—</span> : (
+                        <div className="flex flex-wrap gap-1">
+                          {active.map(field => {
+                            const cond = mgmt.priceConditions[field.key]
+                            return (
+                              <span key={field.key} className="px-1.5 py-0.5 rounded bg-[rgba(74,63,176,0.08)] text-[10px] whitespace-nowrap">
+                                <span className="text-[var(--muted)]">{field.label} </span>
+                                <span className="font-bold text-[#38d9a9]">{field.hasFreq && cond.frequency ? `${cond.frequency} ` : ''}${cond.value}</span>
+                              </span>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[11px] text-[var(--muted)] max-w-[260px]">{mgmt.notes || '—'}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() => { setEditing(mgmt); setModalOpen(true) }}
+                          title={t.clientsPage.edit}
+                          className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--accent)] transition-colors"
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(mgmt)}
+                          title={t.clientsPage.delete}
+                          className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[#f87171] transition-colors"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="space-y-3">

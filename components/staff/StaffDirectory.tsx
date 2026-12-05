@@ -1,7 +1,8 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ChevronRight, ChevronDown, ChevronUp, Search } from 'lucide-react'
+import { ChevronRight, ChevronDown, ChevronUp, Search, Table2, LayoutGrid, Columns3, Phone } from 'lucide-react'
+import ViewSwitcher, { InlineSelect, usePersistentChoice } from '@/components/ui/ViewSwitcher'
 import { useI18n } from '@/lib/i18n'
 import { localDateStr } from '@/lib/local-date'
 import {
@@ -19,6 +20,11 @@ const TD = 'px-3 py-2.5 text-xs text-[#e8eaf0] whitespace-nowrap'
 type StatusChip = 'all' | 'active' | 'on_leave' | 'probation' | 'invited' | 'inactive'
 type SortKey = 'name' | 'code' | 'job' | 'type' | 'phone' | 'supervisor' | 'hire' | 'rate' | 'status' | 'vacation' | 'file' | 'next'
 
+const VIEWS  = ['table', 'cards', 'board'] as const
+const BOARDS = ['group', 'status', 'supervisor', 'type'] as const
+type View    = typeof VIEWS[number]
+type BoardBy = typeof BOARDS[number]
+
 interface Props {
   staff:    any[]
   absences: any[]
@@ -31,6 +37,7 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
   const { t } = useI18n()
   const hr    = t.staffHr
   const sa    = t.staffAbsence
+  const v     = t.views
   const today = localDateStr()
 
   const [query, setQuery]           = useState('')
@@ -39,6 +46,8 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
   const [supervisorId, setSupervisorId] = useState('')
   const [chip, setChip]             = useState<StatusChip>('all')
   const [sort, setSort]             = useState<{ key: SortKey; desc: boolean }>({ key: 'name', desc: false })
+  const [view, setView]             = usePersistentChoice<View>('staff-directory-view', VIEWS, 'table')
+  const [boardBy, setBoardBy]       = usePersistentChoice<BoardBy>('staff-board-by', BOARDS, 'group')
 
   const nameById = useMemo(() => new Map(staff.map(m => [m.id, m.name as string])), [staff])
   const groups   = useMemo(() => {
@@ -171,6 +180,104 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
     .filter(a => a.status === 'approved' && a.startDate.slice(0, 10) <= sunday && a.endDate.slice(0, 10) >= monday)
     .sort((a, b) => a.startDate.localeCompare(b.startDate))
 
+  // ── Cards / board ──────────────────────────────────────────────────────────
+  const statusKeyOf = (m: any): string =>
+    onLeaveToday(m) ? 'on_leave' : isOnProbation(m, today) ? 'probation' : m.status
+
+  function memberCard(m: any, compact = false) {
+    const p           = m.hrProfile
+    const pct         = completeness(m)
+    const pctColor    = pct === 100 ? '#38d9a9' : pct >= 85 ? '#4f8ef7' : '#f87171'
+    const statusKey   = statusKeyOf(m)
+    const statusColor = STAFF_STATUS_COLORS[statusKey] || '#6b7280'
+    const next        = nextAbsence(m)
+    const groupColor  = m.staffGroup?.color || '#4f8ef7'
+    return (
+      <div
+        key={m.id}
+        onClick={() => onOpen(m)}
+        className={`bg-[#161922] border border-[#2a2f3d] rounded-xl ${compact ? 'p-3' : 'p-4'} hover:border-[#4f8ef7] hover:translate-y-[-1px] transition-all cursor-pointer`}
+        style={{ borderLeft: `3px solid ${groupColor}` }}
+      >
+        <div className="flex items-start gap-3">
+          <div className={`${compact ? 'w-8 h-8 text-[11px]' : 'w-10 h-10 text-xs'} rounded-lg flex items-center justify-center font-bold shrink-0`} style={{ background: 'rgba(79,142,247,0.2)', color: '#4f8ef7' }}>
+            {initialsOf(m.name)}
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[13px] font-semibold text-[#e8eaf0] truncate">{m.name}</div>
+            <div className="text-[11px] text-[#6b7280] truncate">{p?.jobTitle || m.staffGroup?.name || '—'}</div>
+          </div>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0" style={{ backgroundColor: `${statusColor}1f`, color: statusColor }}>
+            {chipLabels[statusKey as StatusChip] || m.status}
+          </span>
+        </div>
+
+        <div className="mt-3 space-y-1 text-[11px] text-[#9ca3af]">
+          {!compact && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[#4f8ef7]">{p?.employeeCode || '—'}</span>
+              <span>{hr.employmentTypes[p?.employmentType] || ''}</span>
+            </div>
+          )}
+          {m.phone && <div className="flex items-center gap-1.5"><Phone size={10} className="text-[#6b7280]" />{m.phone}</div>}
+          {!compact && m.staffGroup && <div className="text-[10px] font-bold" style={{ color: groupColor }}>{m.staffGroup.name}</div>}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[#38d9a9]">{payText(m, hr)}</span>
+            {m.hireDate && <span className="text-[10px] text-[#6b7280]">{fmtDate(m.hireDate)}</span>}
+          </div>
+          {next && (
+            <div className="text-[10px] text-[#a78bfa] truncate">🗓 {absenceRange(next)} · <TypeLabel type={next.type} /></div>
+          )}
+        </div>
+
+        <div className="mt-3 flex items-center gap-2">
+          <div className="flex-1 h-1.5 rounded-full bg-[#2a2f3d] overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: pctColor }} />
+          </div>
+          <span className="text-[10px] font-semibold" style={{ color: pctColor }}>{pct}%</span>
+        </div>
+      </div>
+    )
+  }
+
+  const board = useMemo(() => {
+    if (view !== 'board') return []
+    const cols = new Map<string, { key: string; label: string; color: string; items: any[] }>()
+    const put = (key: string, label: string, color: string, m: any) => {
+      if (!cols.has(key)) cols.set(key, { key, label, color, items: [] })
+      cols.get(key)!.items.push(m)
+    }
+    rows.forEach(m => {
+      switch (boardBy) {
+        case 'group':
+          if (m.staffGroup) put(m.staffGroup.id, m.staffGroup.name, m.staffGroup.color || '#4f8ef7', m)
+          else put('_none', v.noGroup, '#6b7280', m)
+          break
+        case 'status': {
+          const k = statusKeyOf(m)
+          put(k, chipLabels[k as StatusChip] || k, STAFF_STATUS_COLORS[k] || '#6b7280', m)
+          break
+        }
+        case 'supervisor': {
+          const id = m.hrProfile?.supervisorId
+          if (id) put(id, nameById.get(id) || '—', '#a78bfa', m)
+          else put('_none', v.noSupervisor, '#6b7280', m)
+          break
+        }
+        case 'type': {
+          const ty = m.hrProfile?.employmentType
+          if (ty) put(ty, hr.employmentTypes[ty] || ty, '#38d9a9', m)
+          else put('_none', v.noType, '#6b7280', m)
+          break
+        }
+      }
+    })
+    // Biggest columns first; the "none" column always last.
+    return Array.from(cols.values())
+      .sort((a, b) => (a.key === '_none' ? 1 : 0) - (b.key === '_none' ? 1 : 0) || b.items.length - a.items.length || a.label.localeCompare(b.label))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, view, boardBy, t])
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -185,7 +292,39 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
 
       <div className="bg-[#161922] border border-[#2a2f3d] rounded-xl overflow-hidden">
         <div className="px-4 py-3 border-b border-[#2a2f3d] flex items-center justify-between">
-          <span className="text-sm font-bold text-[#e8eaf0]">{hr.directoryTitle}</span>
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="text-sm font-bold text-[#e8eaf0]">{hr.directoryTitle}</span>
+            <ViewSwitcher
+              value={view}
+              onChange={setView}
+              options={[
+                { key: 'table', label: v.table, icon: <Table2 size={13} /> },
+                { key: 'cards', label: v.cards, icon: <LayoutGrid size={13} /> },
+                { key: 'board', label: v.board, icon: <Columns3 size={13} /> },
+              ]}
+            />
+            {view === 'board' && (
+              <InlineSelect<BoardBy>
+                label={v.groupBy}
+                value={boardBy}
+                onChange={setBoardBy}
+                options={[
+                  { key: 'group',      label: v.staffGroupGroup },
+                  { key: 'status',     label: v.staffGroupStatus },
+                  { key: 'supervisor', label: v.staffGroupSupervisor },
+                  { key: 'type',       label: v.staffGroupType },
+                ]}
+              />
+            )}
+            {view !== 'table' && (
+              <InlineSelect<SortKey>
+                label={v.sortBy}
+                value={sort.key}
+                onChange={key => setSort({ key, desc: false })}
+                options={columns.map(c => ({ key: c.key, label: c.label }))}
+              />
+            )}
+          </div>
           <span className="text-[11px] text-[#6b7280]">{hr.countOf(rows.length, staff.length)}</span>
         </div>
 
@@ -234,7 +373,35 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
           ))}
         </div>
 
-        <div className="overflow-x-auto">
+        {view === 'cards' && (
+          <div className="p-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3">
+              {rows.map(m => memberCard(m))}
+            </div>
+            {rows.length === 0 && <div className="py-10 text-center text-xs text-[#6b7280]">{hr.noResults}</div>}
+          </div>
+        )}
+
+        {view === 'board' && (
+          <div className="p-4 overflow-x-auto">
+            <div className="flex gap-3 items-start min-w-max">
+              {board.map(col => (
+                <div key={col.key} className="w-72 flex-shrink-0 bg-[var(--surface2)] border border-[#2a2f3d] rounded-xl overflow-hidden">
+                  <div className="px-3 py-2.5 flex items-center justify-between border-b border-[#2a2f3d]" style={{ borderTop: `3px solid ${col.color}` }}>
+                    <span className="text-xs font-bold text-[#e8eaf0] truncate">{col.label}</span>
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold" style={{ backgroundColor: `${col.color}26`, color: col.color }}>{col.items.length}</span>
+                  </div>
+                  <div className="p-2 space-y-2 max-h-[calc(100vh-360px)] overflow-y-auto">
+                    {col.items.map(m => memberCard(m, true))}
+                  </div>
+                </div>
+              ))}
+              {board.length === 0 && <div className="py-10 w-full text-center text-xs text-[#6b7280]">{hr.noResults}</div>}
+            </div>
+          </div>
+        )}
+
+        {view === 'table' && <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
               <tr className="border-b border-[#2a2f3d]">
@@ -321,7 +488,7 @@ export default function StaffDirectory({ staff, absences, documents, onOpen, onO
               )}
             </tbody>
           </table>
-        </div>
+        </div>}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

@@ -4,6 +4,7 @@ import { normalizePhone } from '@/lib/phone'
 import { HOURLY_SLOTS, nowInEastern, isWorkingDay } from '@/lib/scheduling'
 import { calcPrices, calcPrivatePrices, calcSqftEstimate, SQFT_RATES, PRIVATE_CUSTOMER_NAME } from '@/lib/pricing'
 import { stripPriceFields } from '@/lib/serviceVisibility'
+import { withDefaultStaff } from '@/lib/default-staff'
 import { generateEstimatePDF, buildEmailHtml, type EstimateData } from '@/lib/estimate-pdf'
 
 // Shared business logic for the /api/ai/* namespace, called directly both by
@@ -183,6 +184,7 @@ export async function createService(args: {
   const createdBy = await prisma.user.findFirst({ where: { role: 'admin' } })
   if (!createdBy) return { status: 500, body: { error: 'No admin user found' } }
 
+  const staffIds = await withDefaultStaff()
   const service = await prisma.service.create({
     data: {
       client: { connect: { id: client.id } },
@@ -198,6 +200,7 @@ export async function createService(args: {
       additionalFee,
       total: basePrice + additionalFee,
       internalNotes: notes ? `Scheduled by AI phone assistant. ${notes}` : 'Scheduled by AI phone assistant',
+      ...(staffIds.length > 0 ? { staff: { create: staffIds.map(userId => ({ userId })) } } : {}),
     },
   })
 

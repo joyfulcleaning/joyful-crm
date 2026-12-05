@@ -5,6 +5,7 @@ import { getAuthUser } from '@/lib/mobile-auth'
 import { getVisibleServiceDates, stripPriceFields } from '@/lib/serviceVisibility'
 import { logAudit } from '@/lib/audit'
 import { notifyEvent } from '@/lib/notify-admin'
+import { withDefaultStaff } from '@/lib/default-staff'
 
 export async function GET(request: Request) {
   try {
@@ -136,9 +137,10 @@ export async function POST(request: Request) {
       })
     }
 
-    if (body.staffIds && body.staffIds.length > 0) {
+    const staffIds = await withDefaultStaff(Array.isArray(body.staffIds) ? body.staffIds : [])
+    if (staffIds.length > 0) {
       await prisma.serviceStaff.createMany({
-        data: body.staffIds.map((userId: string) => ({
+        data: staffIds.map((userId: string) => ({
           serviceId: service.id,
           userId,
         }))

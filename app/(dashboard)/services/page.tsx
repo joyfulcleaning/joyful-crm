@@ -1,7 +1,8 @@
 ﻿'use client'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Plus, Search, Eye, Pencil, Copy, Trash2, CalendarDays, X, Download, SlidersHorizontal } from 'lucide-react'
+import { Plus, Search, Eye, Pencil, Copy, Trash2, CalendarDays, X, Download, SlidersHorizontal, Table2, Columns3, CalendarRange } from 'lucide-react'
+import ViewSwitcher, { relativeDay, usePersistentChoice } from '@/components/ui/ViewSwitcher'
 import * as XLSX from 'xlsx'
 import ServiceModal from '@/components/modals/ServiceModal'
 import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
@@ -42,6 +43,11 @@ type ColKey = typeof COLS[number]['key']
 
 const DEFAULT_VISIBLE_COLS = new Set(COLS.map(c => c.key)) as Set<ColKey>
 
+const VIEWS = ['table', 'board', 'agenda'] as const
+const BOARD_STATUSES = ['pending', 'in_progress', 'reschedule', 'completed', 'cancelled'] as const
+// A board column shows this many cards; the rest are summarized as "+N more".
+const BOARD_LIMIT = 150
+
 const STATUS_COLORS: Record<string, string> = {
   pending: '#f59e0b',
   in_progress: '#4f8ef7',
@@ -51,7 +57,7 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 export default function ServicesPage() {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const [services, setServices] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -70,6 +76,7 @@ export default function ServicesPage() {
 
   const [sortKey, setSortKey]   = useState('serviceDate')
   const [sortDir, setSortDir]   = useState<'asc'|'desc'>('asc')
+  const [view, setView]         = usePersistentChoice<typeof VIEWS[number]>('services-view', VIEWS, 'table')
 
   const tableBodyRef = useRef<HTMLTableSectionElement>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
@@ -303,6 +310,93 @@ export default function ServicesPage() {
     }
   }
 
+  // ── Board / agenda ──
+  const todayStr = localDateStr()
+
+  const agendaDays = useMemo(() => {
+    if (view !== 'agenda') return []
+    const map = new Map<string, any[]>()
+    filtered.forEach(s => {
+      const d = s.serviceDate ? s.serviceDate.slice(0, 10) : ''
+      if (!d) return
+      if (!map.has(d)) map.set(d, [])
+      map.get(d)!.push(s)
+    })
+    const newestFirst = sortKey === 'serviceDate' && sortDir === 'desc'
+    return Array.from(map, ([date, items]) => ({
+      date,
+      items: items.sort((a, b) => (a.serviceTime || '').localeCompare(b.serviceTime || '')),
+    })).sort((a, b) => newestFirst ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date))
+  }, [view, filtered, sortKey, sortDir])
+
+  // Scroll the agenda to today (or the closest upcoming day) when it opens.
+  useEffect(() => {
+    if (view !== 'agenda' || agendaDays.length === 0) return
+    const target = agendaDays.find(d => d.date >= todayStr) ?? agendaDays[agendaDays.length - 1]
+    document.getElementById(`agenda-${target.date}`)?.scrollIntoView({ block: 'start', behavior: 'auto' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, loading])
+
+  const weekday = (ymd: string) =>
+    new Date(`${ymd}T12:00:00Z`).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { weekday: 'long', timeZone: 'UTC' })
+
+  /** Board card (row = false) or agenda row (row = true) for one service. */
+  function serviceCard(s: any, row: boolean) {
+    const color  = STATUS_COLORS[s.status] || '#6b7280'
+    const accent = categoryAccent(s.type) ?? categoryColor(s.type)
+    const openIt = () => { setSelectedService(s); setDetailOpen(true) }
+    const staffNames = s.staff?.map((st: any) => st.user?.name?.split(' ')[0]).filter(Boolean).join(', ')
+    const invoiceNo  = s.invoiceItems?.[0]?.invoice?.invoiceNumber
+
+    if (row) {
+      return (
+        <button key={s.id} type="button" onClick={openIt}
+          className="w-full text-left flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--surface3)] transition-colors"
+          style={{ borderLeft: `3px solid ${accent}` }}>
+          <span className="w-16 flex-shrink-0 text-[11px] font-semibold text-[#9ca3af]">{fmt12h(s.serviceTime)}</span>
+          <span className="w-14 flex-shrink-0 text-[11px] font-mono text-[#4f8ef7]">#{s.serviceNumber}</span>
+          <div className="w-56 flex-shrink-0 min-w-0">
+            <div className="text-xs font-semibold text-[#e8eaf0] truncate">{s.client?.name}</div>
+            <div className="text-[10px] text-[#6b7280] truncate">{[s.address, s.unit].filter(Boolean).join(' · ') || '—'}</div>
+          </div>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0"
+            style={{ backgroundColor: `${categoryColor(s.type)}15`, color: categoryColor(s.type) }}>{s.type}</span>
+          <span className="flex-1 min-w-0 text-[11px] text-[#9ca3af] truncate">{staffNames || '—'}</span>
+          {invoiceNo && <span className="text-[10px] font-mono font-semibold text-[#4f8ef7] flex-shrink-0">{invoiceNo}</span>}
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0" style={{ backgroundColor: `${color}20`, color }}>
+            {t.status[s.status] || s.status}
+          </span>
+          <span className="w-20 flex-shrink-0 text-right text-xs font-bold font-mono text-[#38d9a9]">${s.total}</span>
+        </button>
+      )
+    }
+
+    return (
+      <div key={s.id} onClick={openIt}
+        className="bg-[#161922] border border-[#2a2f3d] rounded-lg p-2.5 hover:border-[#4f8ef7] cursor-pointer transition-all"
+        style={{ borderLeft: `3px solid ${accent}` }}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-mono text-[#4f8ef7]">#{s.serviceNumber}</span>
+          <span className="text-[10px] text-[#9ca3af]">
+            {s.serviceDate ? relativeDay(s.serviceDate, todayStr, t.views) : '—'} · {fmt12h(s.serviceTime)}
+          </span>
+        </div>
+        <div className="text-xs font-semibold text-[#e8eaf0] truncate mt-1">{s.client?.name}</div>
+        <div className="text-[10px] text-[#6b7280] truncate">{[s.address, s.unit].filter(Boolean).join(' · ') || '—'}</div>
+        <div className="flex items-center justify-between gap-2 mt-1.5">
+          <span className="text-[10px] font-bold truncate" style={{ color: categoryColor(s.type) }}>{s.type}</span>
+          <span className="text-xs font-bold font-mono text-[#38d9a9]">${s.total}</span>
+        </div>
+        {(staffNames || invoiceNo) && (
+          <div className="flex items-center justify-between gap-2 mt-1 text-[10px]">
+            <span className="text-[#9ca3af] truncate">{staffNames || ''}</span>
+            {invoiceNo && <span className="font-mono font-semibold text-[#f59e0b]">{invoiceNo}</span>}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   async function handleBulkDelete() {
     const ids = filtered.filter(s => selectedIds.has(s.id)).map(s => s.id)
     if (ids.length === 0) return
@@ -335,6 +429,15 @@ export default function ServicesPage() {
           <p className="text-xs text-[#6b7280] mt-0.5">{t.servicesPage.subtitle}</p>
         </div>
         <div className="flex items-center gap-2">
+          <ViewSwitcher
+            value={view}
+            onChange={setView}
+            options={[
+              { key: 'table',  label: t.views.table,  icon: <Table2 size={13} /> },
+              { key: 'board',  label: t.views.board,  icon: <Columns3 size={13} /> },
+              { key: 'agenda', label: t.views.agenda, icon: <CalendarRange size={13} /> },
+            ]}
+          />
           <button
             onClick={exportToExcel}
             disabled={filtered.length === 0}
@@ -345,7 +448,7 @@ export default function ServicesPage() {
           </button>
 
           {/* Column picker */}
-          <div className="relative" ref={colPickerRef}>
+          {view === 'table' && <div className="relative" ref={colPickerRef}>
             <button
               onClick={() => setColPickerOpen(v => !v)}
               title={t.servicesPage.showHideColumnsTitle}
@@ -373,7 +476,7 @@ export default function ServicesPage() {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
           {selectedCount > 0 && (
             <button
@@ -592,8 +695,68 @@ export default function ServicesPage() {
           )}
         </div>
 
+      {/* Board — one column per status */}
+      {view === 'board' && (
+        loading ? <div className="text-center py-10 text-[#6b7280] text-xs">{t.servicesPage.loading}</div> : (
+          <div className="overflow-x-auto">
+            <div className="flex gap-3 items-start min-w-max">
+              {BOARD_STATUSES.filter(st => filter === 'all' || filter === st).map(st => {
+                const items = filtered.filter(s => s.status === st)
+                const color = STATUS_COLORS[st]
+                const sum = items.reduce((acc, s) => acc + (Number(s.total) || 0), 0)
+                return (
+                  <div key={st} className="w-72 flex-shrink-0 bg-[var(--surface2)] border border-[#2a2f3d] rounded-xl overflow-hidden">
+                    <div className="px-3 py-2.5 border-b border-[#2a2f3d]" style={{ borderTop: `3px solid ${color}` }}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold" style={{ color }}>{t.status[st] || st}</span>
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold" style={{ backgroundColor: `${color}26`, color }}>{items.length}</span>
+                      </div>
+                      <div className="text-[10px] text-[#6b7280] font-mono mt-0.5">${sum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                    </div>
+                    <div className="p-2 space-y-2 max-h-[calc(100vh-380px)] overflow-y-auto">
+                      {items.slice(0, BOARD_LIMIT).map(s => serviceCard(s, false))}
+                      {items.length > BOARD_LIMIT && (
+                        <div className="text-center text-[10px] text-[#6b7280] py-1">{t.views.more(items.length - BOARD_LIMIT)}</div>
+                      )}
+                      {items.length === 0 && <div className="text-center text-[10px] text-[#6b7280] py-4">—</div>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      )}
+
+      {/* Agenda — grouped by day */}
+      {view === 'agenda' && (
+        loading ? <div className="text-center py-10 text-[#6b7280] text-xs">{t.servicesPage.loading}</div> : (
+          <div className="space-y-3 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+            {agendaDays.map(d => (
+              <div key={d.date} id={`agenda-${d.date}`} className="bg-[#161922] border border-[#2a2f3d] rounded-xl overflow-hidden scroll-mt-2">
+                <div className={`px-4 py-2.5 flex items-center justify-between border-b border-[#2a2f3d] ${d.date === todayStr ? 'bg-[rgba(74,63,176,0.12)]' : 'bg-[var(--surface2)]'}`}>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs font-bold ${d.date === todayStr ? 'text-[var(--accent)]' : 'text-[#e8eaf0]'}`}>
+                      {weekday(d.date)} · {relativeDay(d.date, todayStr, t.views)}
+                    </span>
+                    <span className="text-[10px] text-[#6b7280]">{t.views.servicesCount(d.items.length)}</span>
+                  </div>
+                  <span className="text-[11px] font-bold font-mono text-[#38d9a9]">
+                    ${d.items.reduce((acc, s) => acc + (Number(s.total) || 0), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="divide-y divide-[#2a2f3d]/50">
+                  {d.items.map(s => serviceCard(s, true))}
+                </div>
+              </div>
+            ))}
+            {agendaDays.length === 0 && <div className="text-center py-10 text-[#6b7280] text-xs">{t.servicesPage.noServicesFound}</div>}
+          </div>
+        )
+      )}
+
       {/* Table */}
-      <div className="bg-[#161922] border border-[#2a2f3d] rounded-xl overflow-x-auto overflow-y-auto max-h-[calc(100vh-320px)]">
+      {view === 'table' && <div className="bg-[#161922] border border-[#2a2f3d] rounded-xl overflow-x-auto overflow-y-auto max-h-[calc(100vh-320px)]">
         <table className="w-full min-w-max">
           <thead className="sticky top-0 z-10">
             <tr className="bg-[#1e2330] border-b border-[#2a2f3d]">
@@ -753,7 +916,7 @@ export default function ServicesPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       {/* Count + filtered total */}
       {!loading && (

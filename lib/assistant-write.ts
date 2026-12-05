@@ -4,6 +4,7 @@ import { businessToday } from './business-date'
 import { maybeNotifyLowStock } from './low-stock'
 import { PRIVATE_CUSTOMER_NAME, calcPrices, calcPrivatePrices } from './pricing'
 import { HOURLY_SLOTS, isWorkingDay } from './scheduling'
+import { withDefaultStaff } from './default-staff'
 import type { AuthUser } from './mobile-auth'
 import {
   type ToolResult,
@@ -111,11 +112,12 @@ export async function createService(
   }
   additionalFee = additionalFee ?? 0
 
-  const staffIds = Array.isArray(args.staffIds) ? args.staffIds.filter((s): s is string => typeof s === 'string') : []
-  if (staffIds.length > 0) {
-    const found = await prisma.user.count({ where: { id: { in: staffIds }, status: 'active' } })
-    if (found !== staffIds.length) return fail('One or more staffIds are not active users — use list_staff to get valid ids')
+  const requestedStaff = Array.isArray(args.staffIds) ? args.staffIds.filter((s): s is string => typeof s === 'string') : []
+  if (requestedStaff.length > 0) {
+    const found = await prisma.user.count({ where: { id: { in: requestedStaff }, status: 'active' } })
+    if (found !== requestedStaff.length) return fail('One or more staffIds are not active users — use list_staff to get valid ids')
   }
+  const staffIds = await withDefaultStaff(requestedStaff)
 
   const service = await prisma.service.create({
     data: {
