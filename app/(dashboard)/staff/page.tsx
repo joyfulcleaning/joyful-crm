@@ -29,9 +29,13 @@ const PAY_METHODS = [
   { value: 'check'   },
   { value: 'zelle'   },
   { value: 'cash'    },
-  { value: 'venmo'   },
+  { value: 'ach'     }, // shown as "Direct deposit"; stored as the existing ach enum value
   { value: 'cashapp' },
 ]
+
+// Older records may still say venmo; the label falls back to the raw value.
+const payMethodLabel = (t: any, m: string | null | undefined) =>
+  (m && t.staffPage.payMethods[m]) || m || ''
 
 function fmt(dateStr: string) {
   const [y, m, d] = dateStr.split('T')[0].split('-')
@@ -457,7 +461,7 @@ export default function StaffPage() {
             </div>
             <div>
               <div className="text-[9px] text-[#6b7280] uppercase font-bold mb-1">{t.staffPage.method}</div>
-              <div className="text-xs font-semibold text-[#e8eaf0] capitalize">{r.paymentMethod}</div>
+              <div className="text-xs font-semibold text-[#e8eaf0]">{payMethodLabel(t, r.paymentMethod)}</div>
             </div>
           </div>
 
@@ -1087,7 +1091,7 @@ export default function StaffPage() {
                                         }`}>
                                           {t.staffPage.payTypeLabelsShort[r.paymentType] || t.staffPage.payTypeLabelsShort.daily}
                                         </span>
-                                        <span className="text-[10px] text-[#6b7280] capitalize">{r.paymentMethod}</span>
+                                        <span className="text-[10px] text-[#6b7280]">{payMethodLabel(t, r.paymentMethod)}</span>
                                         {r.daysWorked    != null && <span className="text-[10px] text-[#a78bfa]">{t.staffPage.dayCount(r.daysWorked)}</span>}
                                         {r.servicesCount != null && r.paymentType === 'per_job' && <span className="text-[10px] text-[#a78bfa]">{t.staffPage.serviceCount(r.servicesCount)}</span>}
                                       </div>
@@ -1227,7 +1231,7 @@ export default function StaffPage() {
                                     </span>
                                   </div>
                                   <div className="text-[10px] text-[#6b7280] mt-0.5 flex items-center gap-2">
-                                    <span className="capitalize">{r.paymentMethod}</span>
+                                    <span>{payMethodLabel(t, r.paymentMethod)}</span>
                                     {r.daysWorked    != null && <span>· {t.staffPage.dayCount(r.daysWorked)}</span>}
                                     {r.servicesCount != null && r.paymentType === 'per_job' && <span>· {t.staffPage.serviceCount(r.servicesCount)}</span>}
                                   </div>
