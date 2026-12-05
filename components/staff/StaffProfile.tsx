@@ -362,12 +362,17 @@ export default function StaffProfile({ member, staff, absences, documents, onDoc
     { key: 'password', label: f.password, writeOnly: true, wide: true, hint: f.passwordHint },
   ]
   const payFields: Field[] = [
+    // Staff are always in payroll; an admin only when switched on (the owner).
+    ...(member.role === 'admin'
+      ? [{ key: 'profile.includeInPayroll', label: f.includeInPayroll, type: 'bool', required: true, fallback: 'false', wide: true } as Field]
+      : []),
     { key: 'scheduleType', label: f.payType, type: 'select', options: PAY_FREQUENCIES.map(o => ({ value: o.value, label: o.label })) },
     { key: 'hourlyRate', label: f.payAmount, type: 'number', showIf: notPerService },
     { key: 'rate.per1BR', label: f.per1BR, type: 'number', showIf: perService },
     { key: 'rate.per2BR', label: f.per2BR, type: 'number', showIf: perService },
     { key: 'rate.per3BR', label: f.per3BR, type: 'number', showIf: perService },
     { key: 'rate.extraFee', label: f.extraFee, type: 'number', showIf: perService },
+    { key: 'profile.sendPayVoucher', label: f.sendPayVoucher, type: 'bool', required: true, fallback: 'true', wide: true, hint: f.sendPayVoucherHint },
   ]
   const depositFields: Field[] = [
     { key: 'profile.bankName', label: f.bankName, wide: true },

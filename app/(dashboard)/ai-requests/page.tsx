@@ -10,6 +10,7 @@ import { useI18n } from '@/lib/i18n'
 
 const STATUS_COLORS: Record<string, string> = {
   pending: '#f59e0b',
+  in_progress: '#4f8ef7',
   approved: '#26BD97',
   rejected: '#f87171',
 }
@@ -28,7 +29,7 @@ export default function AiRequestsPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selected, setSelected] = useState<any>(null)
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all')
+  const [filter, setFilter] = useState<'all' | 'pending' | 'in_progress' | 'approved' | 'rejected'>('all')
   // One inbox, two queues: leads coming in from outside, and staff asking for
   // products from stock. They share nothing but the fact that both wait on the
   // admin, so they get a tab each instead of one mixed list.
@@ -47,6 +48,7 @@ export default function AiRequestsPage() {
 
   const STATUS_LABELS: Record<string, string> = {
     pending: t.aiRequestsPage.filterPending,
+    in_progress: t.aiRequestsPage.filterInProgress,
     approved: t.aiRequestsPage.filterApproved,
     rejected: t.aiRequestsPage.filterRejected,
   }
@@ -100,6 +102,22 @@ export default function AiRequestsPage() {
     }
   }
 
+  // Manual status change from the detail: only the status moves.
+  async function handleSetStatus(id: string, status: string) {
+    const res = await fetch(`/api/ai-requests/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_status', status }),
+    })
+    const updated = await res.json()
+    if (res.ok) {
+      setRequests(prev => prev.map(r => r.id === id ? updated : r))
+      setSelected(updated)
+    } else {
+      alert(updated.error || t.aiRequestsPage.updateFailed)
+    }
+  }
+
   async function handleDelete(id: string) {
     if (!confirm(t.aiRequestsPage.deleteConfirm)) return
     const res = await fetch(`/api/ai-requests/${id}`, { method: 'DELETE' })
@@ -113,6 +131,7 @@ export default function AiRequestsPage() {
   }
 
   const pendingCount = requests.filter(r => r.status === 'pending').length
+  const inProgressCount = requests.filter(r => r.status === 'in_progress').length
   const approvedCount = requests.filter(r => r.status === 'approved').length
   const rejectedCount = requests.filter(r => r.status === 'rejected').length
   const filtered = filter === 'all' ? requests : requests.filter(r => r.status === filter)
@@ -154,10 +173,11 @@ export default function AiRequestsPage() {
       {tab === 'supplies' ? <SupplyRequestsPanel /> : <>
       {loadError && <ErrorBanner message={loadError} onRetry={load} />}
 
-      <div className="grid grid-cols-4 gap-2">
+      <div className="grid grid-cols-5 gap-2">
         {[
           { key: 'all' as const, label: t.aiRequestsPage.filterAll, value: requests.length, color: '#6b7280' },
           { key: 'pending' as const, label: t.aiRequestsPage.filterPending, value: pendingCount, color: '#f59e0b' },
+          { key: 'in_progress' as const, label: t.aiRequestsPage.filterInProgress, value: inProgressCount, color: '#4f8ef7' },
           { key: 'approved' as const, label: t.aiRequestsPage.filterApproved, value: approvedCount, color: '#26BD97' },
           { key: 'rejected' as const, label: t.aiRequestsPage.filterRejected, value: rejectedCount, color: '#f87171' },
         ].map(card => (
@@ -195,7 +215,8 @@ export default function AiRequestsPage() {
               <tr><td colSpan={6} className="text-center py-10 text-[#6b7280] text-xs">{filter === 'all' ? t.aiRequestsPage.noRequestsYet : t.aiRequestsPage.noRequestsWithStatus(STATUS_LABELS[filter] || filter)}</td></tr>
             ) : filtered.map(r => {
               const color = STATUS_COLORS[r.status] || '#6b7280'
-              const isPending = r.status === 'pending'
+              // Still being worked: pending (untouched) or in_progress (contacted).
+              const isPending = r.status === 'pending' || r.status === 'in_progress'
               return (
                 <tr
                   key={r.id}
@@ -253,6 +274,7 @@ export default function AiRequestsPage() {
         request={selected}
         onClose={() => setSelected(null)}
         onResolve={handleResolve}
+        onSetStatus={handleSetStatus}
       />
       </>}
     </div>

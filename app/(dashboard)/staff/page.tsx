@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react'
 import {
   Plus, CheckCircle2, DollarSign,
   CalendarDays, Loader2, Search, ChevronDown, ChevronUp,
-  Eye, Pencil, Trash2, X, Check, Users,
+  Eye, Pencil, Trash2, X, Check, Users, Mail, FileText,
 } from 'lucide-react'
 import NewStaffWizard from '@/components/staff/NewStaffWizard'
 import StaffDirectory from '@/components/staff/StaffDirectory'
@@ -14,6 +14,7 @@ import StaffAbsences from '@/components/staff/StaffAbsences'
 import AbsenceModal from '@/components/staff/AbsenceModal'
 import AbsenceDrawer from '@/components/staff/AbsenceDrawer'
 import PayrollAbsences from '@/components/staff/PayrollAbsences'
+import PayrollTips, { type TipFund } from '@/components/staff/PayrollTips'
 import ComplianceMatrix from '@/components/staff/ComplianceMatrix'
 import { complianceOf } from '@/lib/staff-documents'
 import StaffGroupsModal from '@/components/modals/StaffGroupsModal'
@@ -66,6 +67,19 @@ interface CalcRow {
   baseAmount:      number
   // Approved and pending time off inside the period (see /api/payroll/calculate).
   absences:        any[]
+  // Admin switched into payroll from their file (the owner on salary).
+  isOwner?:        boolean
+  jobTitle?:       string | null
+  // Email the pay voucher goes to; null when switched off in their file.
+  voucherTo?:      string | null
+}
+
+// Who the tip split ticks by default: staff who actually worked the period.
+function workedInPeriod(row: CalcRow) {
+  if (row.isOwner) return false
+  if (row.scheduleType === 'daily') return row.workedDaysCount > 0
+  if (row.scheduleType === 'per_service') return row.count1BR + row.count2BR + row.count3BR > 0
+  return row.baseAmount > 0
 }
 
 interface RowEdits {
@@ -165,10 +179,36 @@ export default function StaffPage() {
   const [payingIds, setPayingIds]         = useState<Set<string>>(new Set())
   const [paidThisBatch, setPaidThisBatch] = useState<Set<string>>(new Set())
 
+  // Tip fund for the calculated period and each person's share of it
+  const [tipFund, setTipFund]         = useState<TipFund | null>(null)
+  const [tipLoading, setTipLoading]   = useState(false)
+  const [tipError, setTipError]       = useState<string | null>(null)
+  const [tipShares, setTipShares]     = useState<Record<string, string>>({})
+  const [tipSelected, setTipSelected] = useState<Set<string>>(new Set())
+  // Rows whose pay voucher should NOT be emailed this time (ticked by default).
+  const [voucherSkip, setVoucherSkip] = useState<Set<string>>(new Set())
+  const [voucherSending, setVoucherSending] = useState<Set<string>>(new Set())
+
+  async function resendVoucher(r: any) {
+    if (!confirm(t.staffPage.voucherResendConfirm(r.staff?.name || ''))) return
+    setVoucherSending(s => new Set(s).add(r.id))
+    try {
+      const res  = await fetch(`/api/payroll/${r.id}/voucher`, { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok && data.sent) {
+        setPayrollRecords(prev => prev.map((p: any) => p.id === r.id ? { ...p, voucherSentAt: new Date().toISOString(), voucherSentTo: data.to } : p))
+      } else {
+        alert(t.staffPage.voucherError(data.reason === 'no_email' ? t.staffPage.voucherNoEmail : (data.error || data.reason || res.statusText)))
+      }
+    } finally {
+      setVoucherSending(s => { const n = new Set(s); n.delete(r.id); return n })
+    }
+  }
+
   // Payroll record edit / delete
   const [payEditOpen,   setPayEditOpen]   = useState(false)
   const [payEditRecord, setPayEditRecord] = useState<any>(null)
-  const [payEditForm,   setPayEditForm]   = useState({ payDate: '', paymentMethod: '', netPay: '', note: '' })
+  const [payEditForm,   setPayEditForm]   = useState({ payDate: '', paymentMethod: '', basePay: '', tipAmount: '', note: '' })
   const [payEditSaving, setPayEditSaving] = useState(false)
   const [payDelTarget,  setPayDelTarget]  = useState<any>(null)
   const [payDelOpen,    setPayDelOpen]    = useState(false)
@@ -225,7 +265,16 @@ export default function StaffPage() {
   }
 
   // ── Net amount ───────────────────────────────────────────────────────────────
+  function tipOf(row: CalcRow): number {
+    return Math.round((parseFloat(tipShares[row.userId] || '0') || 0) * 100) / 100
+  }
+
+  // Wage plus this person's share of the tips.
   function netAmount(row: CalcRow): number {
+    return parseFloat((wageAmount(row) + tipOf(row)).toFixed(2))
+  }
+
+  function wageAmount(row: CalcRow): number {
     const edit    = rowEdits[row.userId]
     const adj     = parseFloat(edit?.adjustment || '0') || 0
     const freq    = row.scheduleType
@@ -243,14 +292,29 @@ export default function StaffPage() {
   const totalPayout = useMemo(
     () => calcRows.filter(r => !paidThisBatch.has(r.userId)).reduce((s, r) => s + netAmount(r), 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [calcRows, rowEdits, paidThisBatch, uncheckedDays]
+    [calcRows, rowEdits, paidThisBatch, uncheckedDays, tipShares]
   )
+
+  // Tips assigned to people still to be paid can't exceed what the fund holds
+  // (the fund already excludes what was paid out).
+  const tipsAssigned = calcRows.filter(r => !paidThisBatch.has(r.userId)).reduce((s, r) => s + tipOf(r), 0)
+  const tipsOver     = !!tipFund && tipsAssigned - tipFund.available > 0.004
+
+  function loadTips(from: string, to: string) {
+    setTipLoading(true)
+    fetchJsonOrThrow(`/api/payroll/tips?from=${from}&to=${to}`)
+      .then(f => { setTipFund(f); setTipError(null) })
+      .catch(err => setTipError(err.message || t.staffPage.tips.loadError))
+      .finally(() => setTipLoading(false))
+  }
 
   // ── Calculate ────────────────────────────────────────────────────────────────
   async function calculate() {
     setCalcLoading(true)
     setCalculated(false)
     setPaidThisBatch(new Set())
+    setTipShares({})
+    setTipFund(null)
     try {
       const res  = await fetch(`/api/payroll/calculate?from=${fromDate}&to=${toDate}`)
       const rows: CalcRow[] = await res.json()
@@ -264,17 +328,30 @@ export default function StaffPage() {
       })
       setRowEdits(edits)
       setUncheckedDays(unc)
+      setTipSelected(new Set(rows.filter(workedInPeriod).map(r => r.userId)))
+      loadTips(fromDate, toDate)
       setCalculated(true)
     } finally {
       setCalcLoading(false)
     }
   }
 
+  // Unticking someone also drops whatever share they had.
+  function toggleTipPerson(userId: string) {
+    const wasOn = tipSelected.has(userId)
+    setTipSelected(prev => {
+      const next = new Set(prev)
+      if (wasOn) next.delete(userId); else next.add(userId)
+      return next
+    })
+    if (wasOn) setTipShares(s => ({ ...s, [userId]: '' }))
+  }
+
   // ── Pay one employee ─────────────────────────────────────────────────────────
   async function payOne(row: CalcRow) {
     const freq   = row.scheduleType
     const edit   = rowEdits[row.userId] || { adjustment: '0', adjustType: 'days', method: 'check', notes: '' }
-    const amount = netAmount(row)
+    const amount = wageAmount(row)
 
     const body: any = {
       userId:        row.userId,
@@ -283,6 +360,9 @@ export default function StaffPage() {
       payDate:       toDate,
       paymentMethod: edit.method,
       notes:         edit.notes?.trim() || '',
+      tipAmount:     tipOf(row),
+      // Emailed after the payment is saved, unless unticked on this row.
+      sendVoucher:   !!row.voucherTo && !voucherSkip.has(row.userId),
     }
 
     if (freq === 'daily') {
@@ -300,7 +380,9 @@ export default function StaffPage() {
       body.daysWorked = null
     }
 
-    if (freq !== 'per_service') body.overrideAmount = amount
+    // Always the amount on screen, so the per-service adjustment is paid too
+    // (the counts still go along for the breakdown note).
+    body.overrideAmount = amount
 
     setPayingIds(p => new Set(p).add(row.userId))
     try {
@@ -309,7 +391,15 @@ export default function StaffPage() {
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(body),
       })
-      if (res.ok) { setPaidThisBatch(p => new Set(p).add(row.userId)); loadHistory() }
+      if (res.ok) {
+        setPaidThisBatch(p => new Set(p).add(row.userId))
+        loadHistory()
+        if (body.tipAmount > 0) loadTips(fromDate, toDate)
+      } else {
+        const err = await res.json().catch(() => ({}))
+        alert(t.staffPage.payError(row.name, err.error || res.statusText))
+        return false
+      }
     } finally {
       setPayingIds(p => { const n = new Set(p); n.delete(row.userId); return n })
     }
@@ -317,7 +407,8 @@ export default function StaffPage() {
 
   async function payAll() {
     const unpaid = calcRows.filter(r => !paidThisBatch.has(r.userId))
-    for (const row of unpaid) await payOne(row)
+    // Stop at the first failure instead of alerting once per person.
+    for (const row of unpaid) if (await payOne(row) === false) break
   }
 
   // ── History grouped by batch ─────────────────────────────────────────────────
@@ -363,7 +454,7 @@ export default function StaffPage() {
     const sep   = notes.indexOf(' · ')
     const note  = sep >= 0 ? notes.slice(sep + 3) : ''
     setPayEditRecord(r)
-    setPayEditForm({ payDate: r.payDate?.split('T')[0] || '', paymentMethod: r.paymentMethod || 'check', netPay: String(Number(r.netPay).toFixed(2)), note })
+    setPayEditForm({ payDate: r.payDate?.split('T')[0] || '', paymentMethod: r.paymentMethod || 'check', basePay: (Number(r.netPay) - (Number(r.tipAmount) || 0)).toFixed(2), tipAmount: (Number(r.tipAmount) || 0).toFixed(2), note })
     setPayEditOpen(true)
   }
 
@@ -378,9 +469,17 @@ export default function StaffPage() {
       const res = await fetch(`/api/payroll/${payEditRecord.id}`, {
         method:  'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ payDate: payEditForm.payDate, paymentMethod: payEditForm.paymentMethod, netPay: parseFloat(payEditForm.netPay) || 0, analysisNotes: newNotes }),
+        body:    JSON.stringify({
+          payDate: payEditForm.payDate, paymentMethod: payEditForm.paymentMethod,
+          basePay: parseFloat(payEditForm.basePay) || 0, tipAmount: parseFloat(payEditForm.tipAmount) || 0,
+          analysisNotes: newNotes,
+        }),
       })
       if (res.ok) { setPayEditOpen(false); loadHistory() }
+      else {
+        const err = await res.json().catch(() => ({}))
+        alert(t.staffPage.payError(payEditRecord.staff?.name || '', err.error || res.statusText))
+      }
     } finally {
       setPayEditSaving(false)
     }
@@ -413,7 +512,8 @@ export default function StaffPage() {
   function PayrollDetail({ r }: { r: any }) {
     const base   = Number(r.basePay) || 0
     const net    = Number(r.netPay)  || 0
-    const adj    = parseFloat((net - base).toFixed(2))
+    const tips   = Number(r.tipAmount) || 0
+    const adj    = parseFloat((net - base - tips).toFixed(2))
     const notes  = r.analysisNotes || ''
     const sep    = notes.indexOf(' · ')
     const bkd    = sep >= 0 ? notes.slice(0, sep) : notes
@@ -518,6 +618,14 @@ export default function StaffPage() {
               <span className={`font-semibold ${adj > 0 ? 'text-[#38d9a9]' : 'text-[#f87171]'}`}>
                 {adj > 0 ? '+' : ''}${adj.toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </span>
+            </div>
+          )}
+
+          {/* Tip share */}
+          {tips > 0 && (
+            <div className="px-4 py-2.5 flex items-center justify-between">
+              <span className="text-[10px] text-[#6b7280]">{t.staffPage.tipShare}</span>
+              <span className="font-semibold text-[#38d9a9]">+${tips.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
             </div>
           )}
 
@@ -741,6 +849,20 @@ export default function StaffPage() {
             </div>
           </div>
 
+          {/* ── Tips of the period ───────────────────────────────────────────── */}
+          {calculated && (
+            <PayrollTips
+              fund={tipFund}
+              loading={tipLoading}
+              error={tipError}
+              people={calcRows.map(r => ({ userId: r.userId, name: r.name, paid: paidThisBatch.has(r.userId) }))}
+              selected={tipSelected}
+              onToggle={toggleTipPerson}
+              shares={tipShares}
+              onShares={setTipShares}
+            />
+          )}
+
           {/* ── Results ──────────────────────────────────────────────────────── */}
           {calculated && (
             <div className="bg-[#161922] border border-[#2a2f3d] rounded-xl overflow-hidden">
@@ -757,7 +879,7 @@ export default function StaffPage() {
                   <div className="text-xs font-bold text-[#38d9a9]">
                     {t.staffPage.total}: ${totalPayout.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <button onClick={payAll} disabled={payingIds.size > 0 || paidThisBatch.size === calcRows.length}
+                  <button onClick={payAll} disabled={payingIds.size > 0 || paidThisBatch.size === calcRows.length || tipsOver || tipLoading}
                     className="flex items-center gap-2 px-4 py-2 bg-[#38d9a9] hover:bg-[#2bc99a] disabled:opacity-40 text-[#0a0d14] text-xs font-bold rounded-lg transition-all">
                     <DollarSign size={12} />{t.staffPage.payAll}
                   </button>
@@ -799,6 +921,11 @@ export default function StaffPage() {
                             }`}>
                               {PAY_FREQUENCIES.find(f => f.value === freq)?.label || freq}
                             </span>
+                            {row.isOwner && (
+                              <span className="inline-block mt-0.5 ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[rgba(245,158,11,0.15)] text-[#f59e0b]">
+                                {row.jobTitle || t.staffPage.ownerBadge}
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -944,7 +1071,25 @@ export default function StaffPage() {
                                 )}
                               </div>
                             )}
+                            {tipOf(row) > 0 && (
+                              <div className="text-[9px] text-[#38d9a9]">
+                                {t.staffPage.tipShare} +${tipOf(row).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                              </div>
+                            )}
                           </div>
+
+                          {/* Pay voucher by email */}
+                          {row.voucherTo ? (
+                            <label title={row.voucherTo}
+                              className={`flex items-center gap-1.5 text-[10px] text-[#9ca3af] whitespace-nowrap ${isPaid ? 'opacity-40' : 'cursor-pointer'}`}>
+                              <input type="checkbox" disabled={isPaid} checked={!voucherSkip.has(row.userId)}
+                                onChange={() => setVoucherSkip(s => { const n = new Set(s); n.has(row.userId) ? n.delete(row.userId) : n.add(row.userId); return n })}
+                                className="accent-[#4f8ef7]" />
+                              <Mail size={11} />{t.staffPage.voucherEmail}
+                            </label>
+                          ) : (
+                            <span className="text-[10px] text-[#6b7280] whitespace-nowrap" title={t.staffPage.voucherOffHint}>{t.staffPage.voucherOff}</span>
+                          )}
 
                           {/* Method */}
                           <select value={edit.method} disabled={isPaid}
@@ -959,7 +1104,7 @@ export default function StaffPage() {
                               <CheckCircle2 size={12} />{t.staffPage.paid}
                             </div>
                           ) : (
-                            <button onClick={() => payOne(row)} disabled={isPaying}
+                            <button onClick={() => payOne(row)} disabled={isPaying || (tipOf(row) > 0 && (tipsOver || tipLoading))}
                               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4f8ef7] hover:bg-[#3a7ee0] disabled:opacity-50 text-white text-xs font-semibold transition-all whitespace-nowrap">
                               {isPaying ? <Loader2 size={12} className="animate-spin" /> : <DollarSign size={12} />}
                               {isPaying ? t.staffPage.paying : t.staffPage.pay}
@@ -1094,6 +1239,11 @@ export default function StaffPage() {
                                         <span className="text-[10px] text-[#6b7280]">{payMethodLabel(t, r.paymentMethod)}</span>
                                         {r.daysWorked    != null && <span className="text-[10px] text-[#a78bfa]">{t.staffPage.dayCount(r.daysWorked)}</span>}
                                         {r.servicesCount != null && r.paymentType === 'per_job' && <span className="text-[10px] text-[#a78bfa]">{t.staffPage.serviceCount(r.servicesCount)}</span>}
+                                        {r.voucherSentAt && (
+                                          <span className="text-[10px] text-[#38d9a9] flex items-center gap-1" title={r.voucherSentTo || ''}>
+                                            <Mail size={10} />{t.staffPage.voucherSentOn(new Date(r.voucherSentAt).toLocaleDateString())}
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
                                     <span className="text-sm font-bold text-[#38d9a9] flex-shrink-0">
@@ -1103,6 +1253,15 @@ export default function StaffPage() {
                                       <button onClick={() => toggleEmpRow(rowKey)} title={t.staffPage.viewDetail}
                                         className="p-1 rounded text-[#6b7280] hover:text-[#4f8ef7] hover:bg-[rgba(79,142,247,0.1)] transition-all">
                                         <Eye size={13} />
+                                      </button>
+                                      <a href={`/api/payroll/${r.id}/voucher`} target="_blank" rel="noopener noreferrer" title={t.staffPage.voucherDownload}
+                                        className="p-1 rounded text-[#6b7280] hover:text-[#a78bfa] hover:bg-[rgba(167,139,250,0.1)] transition-all">
+                                        <FileText size={13} />
+                                      </a>
+                                      <button onClick={() => resendVoucher(r)} disabled={voucherSending.has(r.id)}
+                                        title={r.voucherSentAt ? t.staffPage.voucherResend : t.staffPage.voucherSend}
+                                        className="p-1 rounded text-[#6b7280] hover:text-[#38d9a9] hover:bg-[rgba(56,217,169,0.1)] disabled:opacity-50 transition-all">
+                                        {voucherSending.has(r.id) ? <Loader2 size={13} className="animate-spin" /> : <Mail size={13} />}
                                       </button>
                                       <button onClick={() => openPayEdit(r)} title={t.staffPage.edit}
                                         className="p-1 rounded text-[#6b7280] hover:text-[#f59e0b] hover:bg-[rgba(245,158,11,0.1)] transition-all">
@@ -1327,10 +1486,19 @@ export default function StaffPage() {
                 </select>
               </div>
               <div>
-                <label className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider block mb-1.5">{t.staffPage.amountDollars}</label>
-                <input type="number" step="0.01" min="0" value={payEditForm.netPay}
-                  onChange={e => setPayEditForm(f => ({ ...f, netPay: e.target.value }))}
+                <label className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider block mb-1.5">{t.staffPage.wageDollars}</label>
+                <input type="number" step="0.01" min="0" value={payEditForm.basePay}
+                  onChange={e => setPayEditForm(f => ({ ...f, basePay: e.target.value }))}
                   className="w-full px-3 py-2 bg-[#1e2330] border border-[#2a2f3d] rounded-lg text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7] transition-colors" />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider block mb-1.5">{t.staffPage.tipsDollars}</label>
+                <input type="number" step="0.01" min="0" value={payEditForm.tipAmount}
+                  onChange={e => setPayEditForm(f => ({ ...f, tipAmount: e.target.value }))}
+                  className="w-full px-3 py-2 bg-[#1e2330] border border-[#2a2f3d] rounded-lg text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7] transition-colors" />
+                <div className="text-[10px] text-[#6b7280] mt-1">
+                  {t.staffPage.editTotal(((parseFloat(payEditForm.basePay) || 0) + (parseFloat(payEditForm.tipAmount) || 0)).toFixed(2))}
+                </div>
               </div>
               <div>
                 <label className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider block mb-1.5">{t.staffPage.note}</label>

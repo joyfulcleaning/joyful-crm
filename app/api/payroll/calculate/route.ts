@@ -22,9 +22,14 @@ export async function GET(request: Request) {
     const fromDate = new Date(`${from}T00:00:00.000Z`)
     const toDate   = new Date(`${to}T23:59:59.999Z`)
 
-    // Get all active staff (non-admin)
+    // Every active staff member, plus the admins switched into payroll on
+    // their file (the owner on salary). System admin accounts stay out.
     const staffList = await prisma.user.findMany({
-      where: { role: 'user', status: 'active' },
+      where: {
+        status: 'active',
+        OR: [{ role: 'user' }, { role: 'admin', hrProfile: { includeInPayroll: true } }],
+      },
+      include: { hrProfile: { select: { jobTitle: true, personalEmail: true, sendPayVoucher: true } } },
       orderBy: { name: 'asc' },
     })
 
@@ -167,5 +172,11 @@ function userBase(user: any) {
     scheduleType: user.scheduleType,
     hourlyRate:   user.hourlyRate ? Number(user.hourlyRate) : null,
     payRates:     user.payRates ?? null,
+    // Owner on salary: labelled apart in payroll and left out of the tip split
+    // by default.
+    isOwner:      user.role === 'admin',
+    jobTitle:     user.hrProfile?.jobTitle ?? null,
+    // Where the pay voucher would go, or null when it is switched off.
+    voucherTo:    user.hrProfile?.sendPayVoucher === false ? null : (user.hrProfile?.personalEmail || user.email || null),
   }
 }

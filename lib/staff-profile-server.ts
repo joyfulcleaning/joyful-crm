@@ -29,6 +29,7 @@ const TEXT_FIELDS = [
   'medicalNotes', 'bankName', 'bankRouting', 'bankAccount',
 ] as const
 const HOUR_FIELDS = ['vacationHours', 'sickHours', 'personalHours'] as const
+const BOOL_FIELDS = ['includeInPayroll', 'sendPayVoucher'] as const
 
 export class ProfileInputError extends Error {}
 
@@ -51,6 +52,10 @@ export function pickProfileFields(input: any) {
       throw new ProfileInputError(`Invalid hours for ${key}`)
     }
     data[key] = hours
+  }
+  for (const key of BOOL_FIELDS) {
+    if (input[key] === undefined) continue
+    data[key] = input[key] === true || input[key] === 'true'
   }
   if (input.probationEndDate !== undefined) data.probationEndDate = parseDateOnly(input.probationEndDate)
   if (input.weeklySchedule) data.weeklySchedule = input.weeklySchedule

@@ -34,6 +34,8 @@ export const REQUEST_THREAD = 'requests'
 export async function pendingRequestCount(): Promise<number> {
   try {
     const [ai, supplies, absences] = await Promise.all([
+      // Only 'pending': once someone has contacted the customer the request
+      // moves to 'in_progress' and stops nagging (badge + foreground prompt).
       prisma.aiRequest.count({ where: { status: 'pending' } }),
       prisma.supplyRequest.count({ where: { status: 'pending' } }),
       prisma.staffAbsence.count({ where: { status: 'pending' } }),

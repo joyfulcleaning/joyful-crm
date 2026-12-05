@@ -15,6 +15,17 @@ import { sendPushToRoles, pendingRequestCount, REQUEST_SOUND, REQUEST_THREAD } f
 // AiRequest; resolveAiRequest() calls into the real, unmodified functions in
 // lib/ai-handlers.ts once staff approves.
 
+// A request is still being worked while it is pending (nobody has reached the
+// customer yet) or in_progress (someone has: a call, a text, an email, or a
+// visit booked). Only approved (Completed) and rejected (Cancelled) are done.
+export const OPEN_STATUSES = ['pending', 'in_progress'] as const
+export const AI_REQUEST_STATUSES = ['pending', 'in_progress', 'approved', 'rejected'] as const
+export const isOpenStatus = (s: string) => (OPEN_STATUSES as readonly string[]).includes(s)
+
+// Types whose approve/complete creates nothing by itself, so marking them done
+// (or reopening them) by hand can never book something twice.
+const NOTHING_TO_EXECUTE = new Set(['quote_request', 'needs_followup'])
+
 function prettyDate(iso?: string): string {
   if (!iso) return ''
   return new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
@@ -335,7 +346,7 @@ export async function saveAiRequestDraft(id: string, args: {
 }): Promise<HandlerResult> {
   const request = await prisma.aiRequest.findUnique({ where: { id } })
   if (!request) return { status: 404, body: { error: 'Not found' } }
-  if (request.status !== 'pending') return { status: 409, body: { error: 'This request was already resolved' } }
+  if (!isOpenStatus(request.status)) return { status: 409, body: { error: 'This request was already resolved' } }
 
   const updated = await prisma.aiRequest.update({
     where: { id },
@@ -344,6 +355,72 @@ export async function saveAiRequestDraft(id: string, args: {
       customerMessage: args.customerMessage ?? request.customerMessage,
       payload: { ...(request.payload as any), ...(args.editedPayload || {}) },
     },
+  })
+  return { status: 200, body: updated }
+}
+
+const REQUEST_INCLUDE = { client: { select: { id: true, name: true } }, resolvedBy: { select: { id: true, name: true } } } as const
+
+/**
+ * Someone reached the customer from the app (call, text, email). A pending
+ * request moves to in_progress so it stops showing as untouched; any other
+ * status is left alone. The last contact is logged in the payload.
+ */
+export async function markAiRequestContacted(id: string, via: string): Promise<HandlerResult> {
+  const request = await prisma.aiRequest.findUnique({ where: { id } })
+  if (!request) return { status: 404, body: { error: 'Not found' } }
+
+  const updated = await prisma.aiRequest.update({
+    where: { id },
+    data: {
+      ...(request.status === 'pending' && { status: 'in_progress' }),
+      payload: { ...(request.payload as any), lastContactAt: new Date().toISOString(), lastContactVia: via },
+    },
+    include: REQUEST_INCLUDE,
+  })
+  return { status: 200, body: updated }
+}
+
+/**
+ * Change the status by hand, without running anything: no record is created
+ * and no email goes out. Completing or cancelling by hand, and reopening, is
+ * only allowed where that can never book something twice (quote requests and
+ * follow-ups; a cancelled request of any type can be reopened since nothing
+ * ran). Optionally links an estimate visit booked from the request.
+ */
+export async function setAiRequestStatus(id: string, args: {
+  status?: string; resultEstimateVisitId?: string
+}, userId: string): Promise<HandlerResult> {
+  const next = args.status
+  if (!next || !(AI_REQUEST_STATUSES as readonly string[]).includes(next)) {
+    return { status: 400, body: { error: `status must be one of: ${AI_REQUEST_STATUSES.join(', ')}` } }
+  }
+  const request = await prisma.aiRequest.findUnique({ where: { id } })
+  if (!request) return { status: 404, body: { error: 'Not found' } }
+
+  const free = NOTHING_TO_EXECUTE.has(request.type)
+  const closing = !isOpenStatus(next)
+  const reopening = !isOpenStatus(request.status) && isOpenStatus(next)
+
+  if (closing && !free) {
+    return { status: 400, body: { error: 'Use Complete or Cancel for this request: completing it books the job.' } }
+  }
+  if (reopening && !free && request.status !== 'rejected') {
+    return { status: 409, body: { error: 'This request already booked its job and cannot be reopened.' } }
+  }
+  if (reopening && request.type === 'needs_followup' && (request.resultServiceId || request.resultEstimateId || request.resultEstimateVisitId)) {
+    return { status: 409, body: { error: 'This follow-up already created a record and cannot be reopened.' } }
+  }
+
+  const updated = await prisma.aiRequest.update({
+    where: { id },
+    data: {
+      status: next,
+      ...(closing  && { resolvedAt: new Date(), resolvedById: userId }),
+      ...(isOpenStatus(next) && { resolvedAt: null, resolvedById: null }),
+      ...(args.resultEstimateVisitId && { resultEstimateVisitId: args.resultEstimateVisitId }),
+    },
+    include: REQUEST_INCLUDE,
   })
   return { status: 200, body: updated }
 }
@@ -364,7 +441,7 @@ export async function resolveAiRequest(id: string, args: {
 
   const request = await prisma.aiRequest.findUnique({ where: { id } })
   if (!request) return { status: 404, body: { error: 'Not found' } }
-  if (request.status !== 'pending') return { status: 409, body: { error: 'This request was already resolved' } }
+  if (!isOpenStatus(request.status)) return { status: 409, body: { error: 'This request was already resolved' } }
   if (action === 'complete' && request.type !== 'needs_followup') {
     return { status: 400, body: { error: 'complete is only valid for needs_followup requests' } }
   }

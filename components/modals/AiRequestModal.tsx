@@ -16,6 +16,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 const STATUS_COLORS: Record<string, string> = {
   pending: '#f59e0b',
+  in_progress: '#4f8ef7',
   approved: '#26BD97',
   rejected: '#f87171',
 }
@@ -373,11 +374,29 @@ function EditableFields({ type, payload, onChange }: { type: string; payload: an
   )
 }
 
+// Types whose Complete creates nothing, so their status can be moved by hand
+// both ways (matches NOTHING_TO_EXECUTE in lib/ai-requests.ts).
+const FREE_STATUS_TYPES = new Set(['quote_request', 'needs_followup'])
+
+// Statuses the manual picker offers for a request, current one included.
+function manualStatusOptions(request: any): string[] {
+  const open = request.status === 'pending' || request.status === 'in_progress'
+  if (FREE_STATUS_TYPES.has(request.type)) {
+    const linked = request.resultServiceId || request.resultEstimateId || request.resultEstimateVisitId
+    // A follow-up that already created its record stays closed.
+    if (!open && request.type === 'needs_followup' && linked) return [request.status]
+    return ['pending', 'in_progress', 'approved', 'rejected']
+  }
+  if (open) return ['pending', 'in_progress']
+  return request.status === 'rejected' ? ['pending', 'in_progress', 'rejected'] : [request.status]
+}
+
 export default function AiRequestModal({
-  request, onClose, onResolve,
+  request, onClose, onResolve, onSetStatus,
 }: {
   request: any | null
   onClose: () => void
+  onSetStatus?: (id: string, status: string) => Promise<void>
   onResolve: (id: string, body: { action: 'approve' | 'reject' | 'complete'; adminNotes: string; customerMessage: string; notifyCustomer: boolean; editedPayload: any }) => Promise<void>
 }) {
   const [editedPayload, setEditedPayload] = useState<any>({})
@@ -389,6 +408,7 @@ export default function AiRequestModal({
 
   const STATUS_LABELS: Record<string, string> = {
     pending: t.aiRequestsPage.filterPending,
+    in_progress: t.aiRequestsPage.filterInProgress,
     approved: t.aiRequestsPage.filterApproved,
     rejected: t.aiRequestsPage.filterRejected,
   }
@@ -410,7 +430,9 @@ export default function AiRequestModal({
   if (!request) return null
 
   const color = STATUS_COLORS[request.status] || '#6b7280'
-  const isPending = request.status === 'pending'
+  // Open = still being worked (pending or in_progress).
+  const isPending = request.status === 'pending' || request.status === 'in_progress'
+  const statusOptions = manualStatusOptions(request)
   const showCustomerMessageSection = request.type === 'needs_followup'
     ? (editedPayload.requestType === 'schedule_service' || editedPayload.requestType === 'schedule_estimate_visit')
     : !NO_CUSTOMER_MESSAGE_TYPES.has(request.type)
@@ -461,6 +483,22 @@ export default function AiRequestModal({
             </button>
           </div>
         </div>
+
+        {onSetStatus && statusOptions.length > 1 && (
+          <div className="flex items-center gap-2 mb-3">
+            <label className="text-[10px] font-bold text-[#6b7280] uppercase tracking-wider">{t.aiRequestsPage.statusLabel}</label>
+            <select
+              value={request.status}
+              disabled={saving}
+              onChange={async e => { setSaving(true); try { await onSetStatus(request.id, e.target.value) } finally { setSaving(false) } }}
+              title={t.aiRequestsPage.statusHint}
+              className="bg-[#1e2330] border border-[#2a2f3d] rounded-lg px-2 py-1 text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7]"
+            >
+              {statusOptions.map(st => <option key={st} value={st}>{STATUS_LABELS[st] || st}</option>)}
+            </select>
+            <span className="text-[10px] text-[#6b7280]">{t.aiRequestsPage.statusHint}</span>
+          </div>
+        )}
 
         <div className="space-y-1 mb-4">
           <div className="text-xs text-[#9ca3af]">{request.summary}</div>

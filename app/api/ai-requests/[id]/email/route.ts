@@ -55,9 +55,12 @@ export async function POST(
     // AiRequest has no column for this, and the payload is free-form Json —
     // keeping the send log there avoids a schema migration. resolveAiRequest
     // merges edits over the stored payload, so these keys survive.
+    // Emailing the customer counts as contacting them: a pending request
+    // moves to in_progress (and stops showing as untouched).
     await prisma.aiRequest.update({
       where: { id },
       data: {
+        ...(aiRequest.status === 'pending' && { status: 'in_progress' }),
         customerMessage: message,
         payload: {
           ...(aiRequest.payload as any),
@@ -67,7 +70,7 @@ export async function POST(
       },
     })
 
-    return NextResponse.json({ success: true, sentTo: to })
+    return NextResponse.json({ success: true, sentTo: to, status: aiRequest.status === 'pending' ? 'in_progress' : aiRequest.status })
   } catch (error) {
     console.error('POST /api/ai-requests/[id]/email error:', error)
     return NextResponse.json({ error: 'Failed to send email' }, { status: 500 })

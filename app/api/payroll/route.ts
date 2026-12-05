@@ -1,7 +1,9 @@
 ﻿export const dynamic = 'force-dynamic'
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
+import { sendPayrollVoucher } from '@/lib/payroll-voucher'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
+import { tipFund, PAYROLL_CATEGORY, TIPS_PAID_CATEGORY } from '@/lib/payroll-tips'
 
 // Standard working days per period — used to compute daily rate for proration
 const STD_DAYS: Record<string, number> = {
@@ -21,6 +23,7 @@ export async function GET(request: Request) {
         staff: { select: { id: true, name: true, scheduleType: true, hourlyRate: true } },
         createdBy: { select: { name: true } },
         expense: { select: { id: true } },
+        tipExpense: { select: { id: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: 200,
@@ -88,21 +91,55 @@ export async function POST(request: Request) {
       noteDetail   = dates.length > 0 ? `dates:${dates.join(',')}` : `${d} days worked`
     }
 
-    netPay = overrideAmount != null ? overrideAmount : parseFloat(netPay.toFixed(2))
+    const basePay = overrideAmount != null ? overrideAmount : parseFloat(netPay.toFixed(2))
 
-    // Create the expense
-    const expense = await prisma.expense.create({
-      data: {
-        description:   `Payroll – ${staff.name}`,
-        category:      'payroll',
-        amount:        netPay,
-        expenseDate:   payDate,
-        paymentMethod: body.paymentMethod || 'check',
-        supplier:      staff.name,
-        notes:         `Pay period: ${body.periodFrom} to ${body.periodTo} · ${noteDetail}`,
-        createdById:   adminUser.id,
+    // This person's share of the tip fund, paid on top of the wage. It can
+    // never take more than the fund still holds, so two admins paying at once
+    // (or a stale screen) cannot hand the same tips out twice.
+    const tipAmount = Math.round((Number(body.tipAmount) || 0) * 100) / 100
+    if (tipAmount < 0) return NextResponse.json({ error: 'Tip cannot be negative' }, { status: 400 })
+    if (tipAmount > 0) {
+      const fund = await tipFund(body.periodFrom, body.periodTo)
+      if (tipAmount > fund.available + 0.005) {
+        return NextResponse.json(
+          { error: `Only $${fund.available.toFixed(2)} is left in the tip fund`, available: fund.available },
+          { status: 409 },
+        )
       }
-    })
+    }
+    netPay = Math.round((basePay + tipAmount) * 100) / 100
+
+    // Wages and tips go to Finances as two expenses: the payroll cost is only
+    // the wage, and the tips are customer money handed over (it is already in
+    // the invoice payments collected, so it nets out). A payment that is only
+    // tips gets no wage expense.
+    const expenseBase = {
+      expenseDate:   payDate,
+      paymentMethod: body.paymentMethod || 'check',
+      supplier:      staff.name,
+      createdById:   adminUser.id,
+    }
+    const period = `Pay period: ${body.periodFrom} to ${body.periodTo}`
+    const [expense, tipExpense] = await Promise.all([
+      basePay > 0 || tipAmount === 0
+        ? prisma.expense.create({ data: {
+            ...expenseBase,
+            description: `Payroll – ${staff.name}`,
+            category:    PAYROLL_CATEGORY,
+            amount:      basePay,
+            notes:       `${period} · ${noteDetail}`,
+          } })
+        : null,
+      tipAmount > 0
+        ? prisma.expense.create({ data: {
+            ...expenseBase,
+            description: `Tips – ${staff.name}`,
+            category:    TIPS_PAID_CATEGORY,
+            amount:      tipAmount,
+            notes:       `${period} · tip fund share`,
+          } })
+        : null,
+    ])
 
     // Create the payroll record
     const payroll = await prisma.payrollRecord.create({
@@ -114,14 +151,16 @@ export async function POST(request: Request) {
         daysWorked,
         servicesCount,
         rate:          rate ?? 0,
-        basePay:       netPay,
+        basePay,
         bonus:         0,
         deductions:    0,
+        tipAmount,
         netPay,
         paymentMethod: body.paymentMethod || 'check',
         status:        'paid',
         payDate,
-        expenseId:     expense.id,
+        expenseId:     expense?.id ?? null,
+        tipExpenseId:  tipExpense?.id ?? null,
         createdById:   adminUser.id,
         analysisNotes: [noteDetail, body.notes].filter(Boolean).join(' · '),
       },
@@ -130,6 +169,15 @@ export async function POST(request: Request) {
         expense: { select: { id: true } },
       }
     })
+
+    // Email the pay voucher once the response is out, so paying stays quick.
+    // On unless the screen unticked it; the person's own switch
+    // (staff_profiles.sendPayVoucher) is checked inside.
+    if (body.sendVoucher !== false) {
+      after(() => sendPayrollVoucher(payroll.id).then(r => {
+        if (!r.sent && r.reason !== 'disabled' && r.reason !== 'zero') console.warn('Payroll voucher not sent:', payroll.payrollNumber, r)
+      }))
+    }
 
     return NextResponse.json(payroll)
   } catch (error) {

@@ -829,7 +829,7 @@ export default function FinancesPage() {
   }
 
   // ── Expense handlers ──
-  const EXP_CATEGORIES = ['Supplies', 'Equipment', 'Fuel', 'Payroll', 'Marketing', 'Vehicle', 'Software', 'Loan Interest', 'Other']
+  const EXP_CATEGORIES = ['Supplies', 'Equipment', 'Fuel', 'Payroll', 'Marketing', 'Vehicle', 'Software', 'Loan Interest', 'Tips Paid Out', 'Other']
   // Built-in categories plus every category already in use, so one added on
   // another device (or by the assistant) shows up here too.
   const expenseCategoryOptions = (() => {

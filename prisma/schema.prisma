@@ -218,6 +218,11 @@ model StaffProfile {
   vacationHours    Decimal?  @db.Decimal(6, 2)
   sickHours        Decimal?  @db.Decimal(6, 2)
   personalHours    Decimal?  @db.Decimal(6, 2)
+  // Admins are left out of payroll unless this is on: the owner on salary
+  // (S-Corp), not the system accounts. Staff (role user) are always in.
+  includeInPayroll Boolean   @default(false)
+  // Email this person a PDF pay voucher when a payroll payment is registered.
+  sendPayVoucher   Boolean   @default(true)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   user             User      @relation("StaffProfileOwner", fields: [userId], references: [id], onDelete: Cascade)
@@ -638,7 +643,8 @@ model Expense {
   updatedAt       DateTime           @updatedAt
   createdBy       User               @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
   recurringSource RecurringExpense?  @relation(fields: [recurringId], references: [id])
-  payrollRecord   PayrollRecord?
+  payrollRecord   PayrollRecord?     @relation("PayrollWageExpense")
+  payrollTipOf    PayrollRecord?     @relation("PayrollTipExpense")
   loanPayment     LoanPayment?
 
   @@map("expenses")
@@ -724,17 +730,31 @@ model PayrollRecord {
   bonus          Decimal        @default(0) @db.Decimal(10, 2)
   deductions     Decimal        @default(0) @db.Decimal(10, 2)
   netPay         Decimal        @db.Decimal(10, 2)
+  // Share of the tip fund handed over with this payment; already inside
+  // netPay. What is left of the fund is every tip on a paid invoice minus the
+  // sum of this column (see lib/payroll-tips.ts), so deleting a payment puts
+  // its tips back.
+  tipAmount      Decimal        @default(0) @db.Decimal(10, 2)
   paymentMethod  PaymentMethod?
   status         PayrollStatus  @default(pending)
   payDate        DateTime?      @db.Date
   analysisNotes  String?
+  // The wage (basePay) as a "payroll" expense.
   expenseId      String?        @unique
+  // The tip share as its own "Tips Paid Out" expense, so the payroll cost is
+  // only wages; the tips are customer money passing through (they are already
+  // inside the invoice payments collected).
+  tipExpenseId   String?        @unique
+  // Last time the pay voucher went out by email, and to which address.
+  voucherSentAt  DateTime?
+  voucherSentTo  String?
   createdById    String
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
   staff          User           @relation("StaffPayroll", fields: [userId], references: [id])
   createdBy      User           @relation("PayrollCreatedBy", fields: [createdById], references: [id])
-  expense        Expense?       @relation(fields: [expenseId], references: [id])
+  expense        Expense?       @relation("PayrollWageExpense", fields: [expenseId], references: [id])
+  tipExpense     Expense?       @relation("PayrollTipExpense", fields: [tipExpenseId], references: [id])
 
   @@map("payroll_records")
 }

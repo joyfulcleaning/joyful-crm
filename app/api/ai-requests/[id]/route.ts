@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { NextResponse } from 'next/server'
 import { getAuthUser } from '@/lib/mobile-auth'
-import { resolveAiRequest, saveAiRequestDraft } from '@/lib/ai-requests'
+import { resolveAiRequest, saveAiRequestDraft, markAiRequestContacted, setAiRequestStatus } from '@/lib/ai-requests'
 import { prisma } from '@/lib/prisma'
 
 export async function PATCH(
@@ -15,10 +15,14 @@ export async function PATCH(
     const { id } = await context.params
     const body = await request.json()
 
-    // action "save" keeps the request pending — it only persists what staff
-    // has typed so far. Everything else resolves it.
-    const { status, body: result } = body?.action === 'save'
-      ? await saveAiRequestDraft(id, body)
+    // action "save" keeps the request open — it only persists what staff has
+    // typed so far. "contacted" moves a pending one to in_progress (call,
+    // text...), "set_status" changes it by hand without running anything.
+    // Everything else resolves it.
+    const { status, body: result } =
+        body?.action === 'save'       ? await saveAiRequestDraft(id, body)
+      : body?.action === 'contacted'  ? await markAiRequestContacted(id, typeof body.via === 'string' ? body.via : 'app')
+      : body?.action === 'set_status' ? await setAiRequestStatus(id, body, authUser.id)
       : await resolveAiRequest(id, body, authUser.id)
     return NextResponse.json(result, { status })
   } catch (error) {

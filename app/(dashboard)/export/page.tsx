@@ -321,6 +321,8 @@ function shapePayroll(rows: any[]) {
     'Base Pay':       fmtAmt(p.basePay),
     'Bonus':          fmtAmt(p.bonus),
     'Deductions':     fmtAmt(p.deductions),
+    // Share of the tip fund paid with this record; Net Pay = wage + tips.
+    'Tips':           fmtAmt(p.tipAmount ?? 0),
     'Net Pay':        fmtAmt(p.netPay),
     'Payment Method': p.paymentMethod ?? '',
     'Status':         p.status,

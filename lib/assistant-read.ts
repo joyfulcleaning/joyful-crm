@@ -1,5 +1,6 @@
 import { prisma } from './prisma'
 import { summarizeLoan } from './loans'
+import { tipFund } from './payroll-tips'
 import { normalizePhone } from './phone'
 import { checkAvailability as availabilityHandler } from './ai-handlers'
 import {
@@ -441,6 +442,10 @@ export async function businessSummary(args: { period?: unknown; from?: unknown; 
     }),
     prisma.loan.findMany({ where: { status: 'active' }, include: { payments: true } }),
   ])
+  const [tipsPaidOut, fund] = await Promise.all([
+    prisma.payrollRecord.aggregate({ where: { payDate: { gte, lte } }, _sum: { tipAmount: true } }),
+    tipFund(range.from, range.to),
+  ])
 
   const byStatus: Record<string, number> = {}
   const byType: Record<string, number> = {}
@@ -487,6 +492,9 @@ export async function businessSummary(args: { period?: unknown; from?: unknown; 
     tips: {
       invoiced: Number(num(tips._sum.tipAmount).toFixed(2)),
       invoiceCount: tips._count,
+      paidOutToCrew: Number(num(tipsPaidOut._sum.tipAmount).toFixed(2)),
+      pendingInFund: fund.available,
+      note: 'paidOutToCrew is the tips handed over through payroll in the period (already inside cash.expenses as "Tips Paid Out", not "payroll"). pendingInFund is collected tips not yet handed over, as of the end of the range.',
     },
     loans: {
       paymentsInPeriod: loanPayments._count,
@@ -612,9 +620,10 @@ export async function listInventory(args: { lowStockOnly?: unknown; query?: unkn
 /** Everything sitting in an inbox waiting on the admin, in one call. */
 export async function listPendingApprovals(): Promise<ToolResult> {
   const [aiRequests, supplyRequests, quoteVisits] = await Promise.all([
+    // Open = not contacted yet (pending) or being worked (in_progress).
     prisma.aiRequest.findMany({
-      where: { status: 'pending' },
-      select: { id: true, type: true, summary: true, callerName: true, callerPhone: true, createdAt: true },
+      where: { status: { in: ['pending', 'in_progress'] } },
+      select: { id: true, type: true, status: true, summary: true, callerName: true, callerPhone: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
       take: 25,
     }),
@@ -640,6 +649,7 @@ export async function listPendingApprovals(): Promise<ToolResult> {
     phoneAssistantRequests: aiRequests.map(r => ({
       id: r.id,
       type: r.type,
+      status: r.status,
       summary: r.summary,
       caller: r.callerName,
       phone: r.callerPhone,
