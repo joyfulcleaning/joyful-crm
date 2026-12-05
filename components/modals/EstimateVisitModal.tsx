@@ -70,7 +70,7 @@ export default function EstimateVisitModal({ visitId, onClose, onChanged }: {
   const [menuOpen, setMenuOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [confirmClient, setConfirmClient] = useState(false)
-  const [service, setService] = useState<null | { clientId: string; date?: string; time?: string; notes: string; address: string; price: string }>(null)
+  const [service, setService] = useState<null | { clientId: string; date?: string; time?: string; notes: string; address: string; price: string; type?: string }>(null)
   const menuRef = useRef<HTMLDivElement>(null)
 
   const [lang, setLang] = useState<Lang>('en')
@@ -288,6 +288,8 @@ export default function EstimateVisitModal({ visitId, onClose, onChanged }: {
       notes: [visit.notes, clientNote ? `${T.clientNoteLabel} ${clientNote}` : ''].filter(Boolean).join('\n'),
       address: visit.address || est.clientAddress || '',
       price: String(Number(est.total || 0)),
+      // The first line picked from the service list sets the service type.
+      type: (Array.isArray(est.items) ? est.items : []).find((it: any) => it?.serviceType)?.serviceType,
     })
   }
 
@@ -697,6 +699,7 @@ export default function EstimateVisitModal({ visitId, onClose, onChanged }: {
         initialNotes={service?.notes}
         initialAddress={service?.address}
         initialBasePrice={service?.price}
+        initialType={service?.type}
       />
     </div>
   )

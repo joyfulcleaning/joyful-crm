@@ -18,6 +18,7 @@ import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
 import ErrorBanner from '@/components/ErrorBanner'
 import LoansTab, { type ConvertExpense } from '@/components/finances/LoansTab'
 import { useI18n } from '@/lib/i18n'
+import { SERVICE_TYPES } from '@/lib/service-types'
 import { computeInvoiceAmounts } from '@/lib/invoice-amounts'
 
 const INV_COL_DEFS = [
@@ -102,6 +103,27 @@ function nextEstimateNumber(estimates: { estimateNumber: string }[]): string {
   let n = estimates.length + 1
   while (taken.has(`EST-${yr}-${String(n).padStart(3, '0')}`)) n++
   return `EST-${yr}-${String(n).padStart(3, '0')}`
+}
+
+type EstItem = { serviceType: string; detail: string; description: string; qty: number | string; unitPrice: number | string; total: number }
+
+const itemDescription = (serviceType: string, detail: string) =>
+  [serviceType.trim(), detail.trim()].filter(Boolean).join(' — ')
+
+// Lines saved before the type picker existed only have a description; it
+// becomes the detail so nothing the client already saw is lost.
+function toEstItem(it: Record<string, unknown>): EstItem {
+  const serviceType = typeof it.serviceType === 'string' ? it.serviceType : ''
+  const description = String(it.description ?? '')
+  const detail = typeof it.detail === 'string' ? it.detail : serviceType ? '' : description
+  return { serviceType, detail, description, qty: Number(it.qty ?? 1), unitPrice: Number(it.unitPrice ?? it.unit_price ?? 0), total: Number(it.total ?? 0) }
+}
+
+// The service type a booked service starts on: the estimate's first typed line.
+function firstServiceType(items: unknown): string | undefined {
+  const list = Array.isArray(items) ? items as Array<Record<string, unknown>> : []
+  const typed = list.find(it => typeof it.serviceType === 'string' && it.serviceType)
+  return typed ? String(typed.serviceType) : undefined
 }
 
 export default function FinancesPage() {
@@ -419,8 +441,11 @@ export default function FinancesPage() {
     clientName: '', clientEmail: '', clientPhone: '', clientAddress: '',
     notes: '', taxRate: '0',
   })
-  const [estItems, setEstItems] = useState([
-    { description: '', qty: 1, unitPrice: 0, total: 0 },
+  // Each line is a service type from the same list the service form uses,
+  // plus an optional detail; `description` (what the client reads on the
+  // PDF and the estimate link) is built from the two.
+  const [estItems, setEstItems] = useState<EstItem[]>([
+    { serviceType: '', detail: '', description: '', qty: 1, unitPrice: 0, total: 0 },
   ])
   const [estScheduleVisit, setEstScheduleVisit] = useState(false)
   // Booking a visit with the estimate: tell the client by email, in their language.
@@ -635,7 +660,7 @@ export default function FinancesPage() {
       clientName: '', clientEmail: '', clientPhone: '', clientAddress: '',
       notes: '', taxRate: '0',
     })
-    setEstItems([{ description: '', qty: 1, unitPrice: 0, total: 0 }])
+    setEstItems([{ serviceType: '', detail: '', description: '', qty: 1, unitPrice: 0, total: 0 }])
     setEstClientId('')
     setEstClientMode('manual')
     setEstSaveError('')
@@ -661,7 +686,7 @@ export default function FinancesPage() {
       notes:          est.notes        ?? '',
       taxRate:        String(est.taxRate ?? 0),
     })
-    setEstItems(Array.isArray(est.items) ? est.items : [{ description: '', qty: 1, unitPrice: 0, total: 0 }])
+    setEstItems(Array.isArray(est.items) && est.items.length > 0 ? est.items.map(toEstItem) : [{ serviceType: '', detail: '', description: '', qty: 1, unitPrice: 0, total: 0 }])
     if (est.clientId) {
       setEstClientMode('registered')
       setEstClientId(est.clientId)
@@ -1847,6 +1872,9 @@ export default function FinancesPage() {
         if (field === 'qty' || field === 'unitPrice') {
           updated.total = Number(updated.qty) * Number(updated.unitPrice)
         }
+        if (field === 'serviceType' || field === 'detail') {
+          updated.description = itemDescription(String(updated.serviceType), String(updated.detail))
+        }
         return updated
       })
       return next
@@ -1854,7 +1882,7 @@ export default function FinancesPage() {
   }
 
   function estAddItem() {
-    setEstItems(prev => [...prev, { description: '', qty: 1, unitPrice: 0, total: 0 }])
+    setEstItems(prev => [...prev, { serviceType: '', detail: '', description: '', qty: 1, unitPrice: 0, total: 0 }])
   }
 
   function estRemoveItem(idx: number) {
@@ -4082,13 +4110,25 @@ export default function FinancesPage() {
 
                 <div className="space-y-2">
                   <div className="grid grid-cols-[1fr_60px_90px_80px_24px] gap-2 text-[10px] font-bold text-[#6b7280] uppercase tracking-wider px-1">
-                    <span>{t.financesPage.cols.description}</span><span className="text-center">{t.financesPage.estimates.qty}</span><span className="text-right">{t.financesPage.estimates.unitPrice}</span><span className="text-right">{t.financesPage.summary.colTotal}</span><span></span>
+                    <span>{t.financesPage.estimates.serviceTypeCol}</span><span className="text-center">{t.financesPage.estimates.qty}</span><span className="text-right">{t.financesPage.estimates.unitPrice}</span><span className="text-right">{t.financesPage.summary.colTotal}</span><span></span>
                   </div>
                   {estItems.map((item, idx) => (
-                    <div key={idx} className="grid grid-cols-[1fr_60px_90px_80px_24px] gap-2 items-center">
-                      <input className={inputCls} value={item.description}
-                        onChange={e => estUpdateItem(idx, 'description', e.target.value)}
-                        placeholder={t.financesPage.estimates.serviceDescriptionPlaceholder} />
+                    <div key={idx} className="grid grid-cols-[1fr_60px_90px_80px_24px] gap-2 items-start">
+                      <div className="space-y-1.5 min-w-0">
+                        <SelectWithAdd
+                          value={item.serviceType}
+                          onChange={v => estUpdateItem(idx, 'serviceType', v)}
+                          options={SERVICE_TYPES}
+                          storageKey="serviceType"
+                          addLabel="service type"
+                          capitalize={false}
+                          placeholder={t.financesPage.estimates.serviceTypePlaceholder}
+                          className={inputCls}
+                        />
+                        <input className={inputCls} value={item.detail}
+                          onChange={e => estUpdateItem(idx, 'detail', e.target.value)}
+                          placeholder={t.financesPage.estimates.itemDetailPlaceholder} />
+                      </div>
                       <input type="number" min="0" step="1" className={inputCls + ' text-center px-1'} value={item.qty}
                         onChange={e => estUpdateItem(idx, 'qty', e.target.value)} />
                       <input type="number" min="0" step="0.01" className={inputCls + ' text-right px-1'} value={item.unitPrice}
@@ -4345,6 +4385,7 @@ export default function FinancesPage() {
         initialClientName={estFromEstimate?.clientId ? undefined : (estFromEstimate?.clientName || undefined)}
         initialClientPhone={estFromEstimate?.clientId ? undefined : (estFromEstimate?.clientPhone || undefined)}
         initialBasePrice={estFromEstimate ? String(Number(estFromEstimate.total).toFixed(2)) : undefined}
+        initialType={estFromEstimate ? firstServiceType(estFromEstimate.items) : undefined}
         initialNotes={estFromEstimate?.notes || undefined}
         initialAddress={estFromEstimate?.clientAddress || undefined}
       />
