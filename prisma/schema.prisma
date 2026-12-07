@@ -180,6 +180,7 @@ model User {
   uploadedStaffDocuments StaffDocument[] @relation("StaffDocumentUploadedBy")
   staffRecords     StaffRecord[]    @relation("StaffRecordOwner")
   authoredStaffRecords StaffRecord[] @relation("StaffRecordAuthor")
+  invitedPortalUsers PortalUser[]   @relation("PortalUserInvitedBy")
 
   @@index([staffGroupId])
   @@map("users")
@@ -436,6 +437,9 @@ model Client {
   paymentTermsDays     Int?
   defaultTaxRate       Decimal?        @db.Decimal(5, 2)
   defaultPaymentMethod PaymentMethod?
+  // Client Portal: whether the property's portal users may see completion
+  // photos. Off until Joyful turns it on for that property.
+  portalPhotoAccess    Boolean         @default(false)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   management     Management? @relation(fields: [managementId], references: [id])
@@ -444,6 +448,7 @@ model Client {
   estimates      Estimate[]
   estimateVisits EstimateVisit[]
   aiRequests     AiRequest[]
+  portalUsers    PortalUserClient[]
 
   @@map("clients")
 }
@@ -1083,4 +1088,72 @@ model OAuthToken {
   @@index([userId, kind])
   @@index([expiresAt])
   @@map("oauth_tokens")
+}
+// ─────────────────────────────────────────────
+// Client Portal (portal.joyfulcleaningservicesnc.com)
+// Property managers / maintenance supervisors / leasing staff. Completely
+// separate from staff `User`s: own table, own session cookie, own routes.
+// ─────────────────────────────────────────────
+
+model PortalUser {
+  id              String    @id @default(uuid())
+  name            String
+  // Free text shown on requests, e.g. "Maintenance Supervisor", "Leasing".
+  role            String?
+  // Always stored lower-case; the login identifier.
+  email           String    @unique
+  phone           String?
+  passwordHash    String?
+  status          String    @default("invited") // invited | active | disabled
+  // One-time links, stored only as a SHA-256 digest of the token.
+  inviteTokenHash String?   @unique
+  inviteExpiresAt DateTime?
+  resetTokenHash  String?   @unique
+  resetExpiresAt  DateTime?
+  notifyEmail     Boolean   @default(true)
+  lastLoginAt     DateTime?
+  invitedById     String?
+  invitedBy       User?     @relation("PortalUserInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  clients         PortalUserClient[]
+  sessions        PortalSession[]
+
+  @@map("portal_users")
+}
+
+// Which properties (Client rows) a portal user may see. Every portal read and
+// write is authorised against this table — never against anything the browser
+// sends.
+model PortalUserClient {
+  id           String     @id @default(uuid())
+  portalUserId String
+  clientId     String
+  isPrimary    Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  portalUser   PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+  client       Client     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([portalUserId, clientId])
+  @@index([clientId])
+  @@map("portal_user_clients")
+}
+
+// Server-side portal sessions. The cookie holds a random token; only its
+// SHA-256 digest is stored, so the table never contains a usable credential.
+model PortalSession {
+  id           String     @id @default(uuid())
+  portalUserId String
+  tokenHash    String     @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastSeenAt   DateTime?
+  ipAddress    String?
+  userAgent    String?
+  createdAt    DateTime   @default(now())
+  portalUser   PortalUser @relation(fields: [portalUserId], references: [id], onDelete: Cascade)
+
+  @@index([portalUserId])
+  @@index([expiresAt])
+  @@map("portal_sessions")
 }

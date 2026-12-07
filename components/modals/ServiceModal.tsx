@@ -7,9 +7,8 @@ import ClientModal from './ClientModal'
 import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
 import { calcPrices, calcPrivatePrices, AUTO_PRICE_TYPES } from '@/lib/pricing'
-import { SERVICE_TYPES } from '@/lib/service-types'
+import { SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 
-const ROOM_SIZES = ['1BR', '2BR', '3BR', 'Office/Amenities', 'Other']
 
 // 30-min slots 7:00 AM – 9:00 PM stored as "HH:mm" (24h)
 export const TIME_SLOTS = Array.from({ length: 29 }, (_, i) => {

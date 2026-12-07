@@ -1,8 +1,10 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Plus, Home, Layers, Pencil, Trash2, Users, LayoutGrid, Table2 } from 'lucide-react'
+import { Plus, Home, Layers, Pencil, Trash2, Users, LayoutGrid, Table2, KeyRound } from 'lucide-react'
+import { useSession } from 'next-auth/react'
 import ClientsTab from '@/components/clients/ClientsTab'
+import PortalTab from '@/components/clients/PortalTab'
 import ManagementModal, { PRICE_FIELDS } from '@/components/modals/ManagementModal'
 import ConfirmModal from '@/components/modals/ConfirmModal'
 import ErrorBanner from '@/components/ErrorBanner'
@@ -232,7 +234,9 @@ function ManagementTab() {
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function ClientsPage() {
   const { t } = useI18n()
-  const [tab, setTab] = useState<'clients' | 'management'>('clients')
+  const [tab, setTab] = useState<'clients' | 'management' | 'portal'>('clients')
+  const { data: session } = useSession()
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
 
   return (
     <div className="space-y-4">
@@ -264,10 +268,22 @@ export default function ClientsPage() {
           >
             <Layers size={12} /> {t.clientsPage.managementTab}
           </button>
+          {isAdmin && (
+            <button
+              onClick={() => setTab('portal')}
+              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                tab === 'portal'
+                  ? 'bg-[var(--accent)] text-white shadow'
+                  : 'text-[var(--muted)] hover:text-[var(--text)]'
+              }`}
+            >
+              <KeyRound size={12} /> {t.portalAdmin.tab}
+            </button>
+          )}
         </div>
       </div>
 
-      {tab === 'clients' ? <ClientsTab /> : <ManagementTab />}
+      {tab === 'clients' ? <ClientsTab /> : tab === 'management' ? <ManagementTab /> : <PortalTab />}
     </div>
   )
 }

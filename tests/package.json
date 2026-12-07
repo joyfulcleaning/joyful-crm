@@ -1,0 +1,12 @@
+{
+  "name": "joyful-crm-tests",
+  "private": true,
+  "description": "Test runner for joyful-crm. Kept in its own package so test tooling never changes the app's dependency tree or lockfile.",
+  "scripts": {
+    "test": "vitest run --config vitest.config.mts",
+    "test:watch": "vitest --config vitest.config.mts"
+  },
+  "devDependencies": {
+    "vitest": "4.1.12"
+  }
+}

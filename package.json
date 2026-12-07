@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "npm --prefix tests test",
     "seed": "ts-node --project tsconfig.json prisma/seed.ts",
     "postinstall": "prisma generate"
   },

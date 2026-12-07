@@ -26,6 +26,17 @@ export const SERVICE_TYPES = [
   'Weekly Cleaning',
 ]
 
+// Bedroom size options for a service (Service.roomSize). Shared by the staff
+// service modals and the Client Portal request form; `calcPrices()` keys its
+// management price tables off these exact strings.
+export const ROOM_SIZES: string[] = ['1BR', '2BR', '3BR', 'Office/Amenities', 'Other']
+
+// Fee-only types a client can't request — they're charged by Joyful, not booked.
+const FEE_ONLY_TYPES = new Set(['Cancellation Fee', 'Inspection Fee'])
+
+// What a Client Portal user may pick when requesting a service.
+export const PORTAL_SERVICE_TYPES: string[] = SERVICE_TYPES.filter(t => !FEE_ONLY_TYPES.has(t))
+
 export type ServiceCategory = 'cleaning' | 'painting'
 
 const PAINTING_TYPES = new Set(['Painting'])

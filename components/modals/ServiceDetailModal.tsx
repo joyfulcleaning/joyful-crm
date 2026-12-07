@@ -9,7 +9,7 @@ import StaffGroupPicker from '@/components/StaffGroupPicker'
 import ServiceModal from './ServiceModal'
 import { localDateStr } from '@/lib/local-date'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
-import { SERVICE_TYPES } from '@/lib/service-types'
+import { SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 
 
 
@@ -21,7 +21,6 @@ const STATUS_COLORS: Record<string, string> = {
   cancelled: '#f87171',
 }
 
-const ROOM_SIZES = ['1BR', '2BR', '3BR', 'Office/Amenities', 'Other']
 
 const TIME_SLOTS = Array.from({ length: 29 }, (_, i) => {
   const totalMinutes = 7 * 60 + i * 30
