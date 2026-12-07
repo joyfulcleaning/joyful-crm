@@ -12,8 +12,9 @@ Branch `feature/client-portal`. Scope and acceptance criteria: `IMPLEMENTATION.m
 - Services with no automatic price (`calcPrices()` returns nothing — e.g. Move In/Out, or a property without a
   Management) arrive as **manual price**: the admin must type the price to approve or to propose a date.
 - The client only picks a **date**; Joyful sets the time on approval.
-- The One at Fayetteville stays without a Management. Tests use the clients **Julio Rodríguez** (has a Management →
-  automatic prices) and **Nathasha Salcedo** (no Management → manual prices), in production.
+- The One at Fayetteville stays without a Management. Tests use the clients **Julio Rodríguez** and **Nathasha
+  Salcedo**, in production. Both price manually (Julio's Management is "Private Customer" with no unit prices);
+  automatic pricing is covered by the unit tests.
 - The **Overdue invoices** card was brought forward from Sprint 3.
 
 ## What's in it
@@ -74,6 +75,19 @@ Manual pass (production, test clients only): portal users for **Julio Rodríguez
 are Julio's Gmail aliases) → send a 2-unit request with a photo → CRM shows 2 requests, nothing on the calendar →
 approve one (auto price), propose a date on the other (manual price) → client accepts → one service each → request a
 reschedule → approve → date moves. Then clean up the test services.
+
+## Production test run (2026-12-07)
+
+- `sprint2.sql` applied; clients / services / invoices unchanged (51 / 1854 / 411).
+- Test portal users (Julio's Gmail aliases): `juliorodriguez0111+portal-julio@gmail.com` → Julio Rodríguez,
+  `juliorodriguez0111+portal-nathasha@gmail.com` → Nathasha Salcedo. Left with a temporary password.
+- End-to-end script (local `next start` on the production database): **55/55** — 2-unit request, replay, photo,
+  cross-property 403s, double approval → one service, ask info → reply, propose → double accept → one service,
+  reschedule approved, cancellation rejected, decline. Sprint 1 smoke signed in: **177/177**.
+- Everything the test created was deleted afterwards (3 services, 7 requests, 3 photos). Service numbers
+  #7896–#7898 were used and are now gaps.
+- Found, not changed: Settings → Business → Primary Email is `nathashajoyfulcleaningservicesnc.com` (no `@`), so
+  every email alert to Joyful fails ("No recipients defined") — portal ones and the existing CRM ones. Push works.
 
 ## Rollback
 
