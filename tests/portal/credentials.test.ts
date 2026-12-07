@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  hashPassword, hashToken, isTokenShaped, newToken, normalizeEmail, passwordProblem, verifyPassword,
+  hashPassword, hashToken, isTokenShaped, newTemporaryPassword, newToken, normalizeEmail, passwordProblem, verifyPassword,
 } from '@/lib/portal/credentials'
 
 describe('portal credentials', () => {
@@ -37,5 +37,16 @@ describe('portal credentials', () => {
   it('normalises emails', () => {
     expect(normalizeEmail('  Carlos@Example.COM ')).toBe('carlos@example.com')
     expect(normalizeEmail(undefined)).toBe('')
+  })
+
+  it('generates readable temporary passwords that meet the minimum', () => {
+    const seen = new Set<string>()
+    for (let i = 0; i < 200; i++) {
+      const p = newTemporaryPassword()
+      expect(p).toMatch(/^[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}-[a-hjkmnp-z2-9]{4}$/)
+      expect(passwordProblem(p)).toBeNull()
+      seen.add(p)
+    }
+    expect(seen.size).toBe(200)
   })
 })

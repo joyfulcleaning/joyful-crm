@@ -1,38 +1,51 @@
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
-import { hashToken, INVITE_TTL_MS, newToken, normalizeEmail } from './credentials'
-import { portalLinkBase, sendPortalInviteEmail } from './emails'
+import { hashPassword, newTemporaryPassword, normalizeEmail, passwordProblem } from './credentials'
+import { revokeAllPortalSessions } from './session'
 
 // ─── Client Portal administration (CRM side, admin only) ───────────────────────
+// Portal access is set up from the client's profile: the person's name, work
+// email (their login) and work phone, plus a temporary password Joyful gives
+// them. Nothing is emailed — Joyful hands the password over itself, and the
+// portal makes the user replace it on their next sign-in.
 
 const optionalText = (max: number) =>
   z.union([z.string().trim().max(max), z.null()]).optional().transform(v => (v ? v : null))
 
+const temporaryPassword = z
+  .union([z.string(), z.null()])
+  .optional()
+  .transform(v => (v && v.trim() ? v.trim() : null))
+  .refine(v => v === null || passwordProblem(v) === null, { message: 'The temporary password needs at least 10 characters.' })
+
 export const portalUserCreateSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(120),
   role: optionalText(80),
-  email: z.string().trim().max(200).transform(normalizeEmail).pipe(z.email('Enter a valid email')),
+  email: z.string().trim().max(200).transform(normalizeEmail).pipe(z.email('Enter a valid work email')),
   phone: optionalText(40),
   clientIds: z.array(z.string().min(1)).min(1, 'Assign at least one property').max(50),
   primaryClientId: z.string().optional().nullable(),
-  sendInvite: z.boolean().optional().default(true),
+  // Blank → one is generated and returned once.
+  temporaryPassword,
 })
 
 export const portalUserUpdateSchema = z.object({
   name: z.string().trim().min(1, 'Name is required').max(120).optional(),
   role: optionalText(80),
-  email: z.string().trim().max(200).transform(normalizeEmail).pipe(z.email('Enter a valid email')).optional(),
+  email: z.string().trim().max(200).transform(normalizeEmail).pipe(z.email('Enter a valid work email')).optional(),
   phone: optionalText(40),
   status: z.enum(['active', 'disabled']).optional(),
   clientIds: z.array(z.string().min(1)).min(1, 'Assign at least one property').max(50).optional(),
   primaryClientId: z.string().optional().nullable(),
 })
 
+export const portalPasswordResetSchema = z.object({ temporaryPassword })
+
 export function firstIssue(error: z.ZodError): string {
   return error.issues[0]?.message ?? 'Invalid data'
 }
 
-// The list the admin screen shows. Never includes password or token hashes.
+// What the admin screens show. Never includes the password or token hashes.
 export const PORTAL_USER_ADMIN_SELECT = {
   id: true,
   name: true,
@@ -40,10 +53,10 @@ export const PORTAL_USER_ADMIN_SELECT = {
   email: true,
   phone: true,
   status: true,
-  inviteExpiresAt: true,
+  mustChangePassword: true,
   lastLoginAt: true,
   createdAt: true,
-  invitedBy: { select: { name: true } },
+  createdBy: { select: { name: true } },
   clients: {
     select: { clientId: true, isPrimary: true, client: { select: { name: true, propertyCode: true } } },
     orderBy: { createdAt: 'asc' as const },
@@ -76,29 +89,22 @@ export async function setPortalUserClients(portalUserId: string, clientIds: stri
   ])
 }
 
-// Issues a fresh 72-hour invitation link (replacing any earlier one) and
-// emails it. The link is returned so the admin can copy it if email fails.
-export async function issuePortalInvite(request: Request, portalUserId: string) {
-  const token = newToken()
-  const user = await prisma.portalUser.update({
+// Sets a temporary password (the given one, or a generated one), forces a
+// change on next sign-in and signs the user out everywhere. Returns the
+// password so the admin can hand it over; it is never stored in clear.
+export async function setTemporaryPassword(portalUserId: string, given: string | null): Promise<string> {
+  const password = given ?? newTemporaryPassword()
+  await prisma.portalUser.update({
     where: { id: portalUserId },
-    data: { inviteTokenHash: hashToken(token), inviteExpiresAt: new Date(Date.now() + INVITE_TTL_MS) },
-    select: { name: true, email: true, clients: { select: { client: { select: { name: true } } } } },
+    data: {
+      passwordHash: await hashPassword(password),
+      mustChangePassword: true,
+      resetTokenHash: null,
+      resetExpiresAt: null,
+    },
   })
-  const link = `${portalLinkBase(request)}/invite/${token}`
-  let emailError: string | null = null
-  try {
-    await sendPortalInviteEmail({
-      to: user.email,
-      name: user.name,
-      link,
-      properties: user.clients.map(c => c.client.name),
-    })
-  } catch (err) {
-    console.error('[portal] invite email failed for', portalUserId, err)
-    emailError = 'The invitation email could not be sent. Copy the link and send it yourself.'
-  }
-  return { inviteLink: link, emailSent: !emailError, emailError }
+  await revokeAllPortalSessions(portalUserId)
+  return password
 }
 
 export function isUniqueViolation(err: unknown): boolean {

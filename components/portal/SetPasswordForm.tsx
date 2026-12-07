@@ -6,8 +6,8 @@ import { usePortalHref } from './PortalBase'
 
 const MIN = 10
 
-// Used by the invitation link (create password) and the reset link.
-export default function SetPasswordForm({ token, mode }: { token: string; mode: 'invite' | 'reset' }) {
+// "Forgot password?" email link: the user picks a new password.
+export default function SetPasswordForm({ token }: { token: string }) {
   const href = usePortalHref()
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
@@ -22,7 +22,7 @@ export default function SetPasswordForm({ token, mode }: { token: string; mode: 
     if (pw !== pw2) { setErr('The two passwords don’t match.'); return }
     setBusy(true); setErr('')
     try {
-      const res = await fetch(mode === 'invite' ? '/api/portal/auth/accept-invite' : '/api/portal/auth/reset', {
+      const res = await fetch('/api/portal/auth/reset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, password: pw }),
@@ -40,7 +40,7 @@ export default function SetPasswordForm({ token, mode }: { token: string; mode: 
     <form onSubmit={submit} noValidate>
       {err && <div className="lg-err" role="alert">{err}</div>}
       <div className="fld">
-        <label htmlFor="sp-pw">{mode === 'invite' ? 'Create a password' : 'New password'}</label>
+        <label htmlFor="sp-pw">New password</label>
         <div className="pw">
           <input className="inp" id="sp-pw" type={show ? 'text' : 'password'} autoComplete="new-password"
             value={pw} onChange={e => { setPw(e.target.value); setErr('') }} />
@@ -56,7 +56,7 @@ export default function SetPasswordForm({ token, mode }: { token: string; mode: 
           value={pw2} onChange={e => { setPw2(e.target.value); setErr('') }} />
       </div>
       <button className="btn btn-p" type="submit" disabled={busy} style={{ width: '100%', padding: 15, marginTop: 8 }}>
-        {busy ? 'Saving…' : mode === 'invite' ? <>Create password and sign in <Icon n="chev" /></> : <>Save and sign in <Icon n="chev" /></>}
+        {busy ? 'Saving…' : <>Save and sign in <Icon n="chev" /></>}
       </button>
     </form>
   )

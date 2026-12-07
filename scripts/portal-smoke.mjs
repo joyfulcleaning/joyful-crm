@@ -10,7 +10,8 @@
 //   5. On the portal subdomain only the portal exists (staff pages/APIs → 404).
 //   6. Sign-out revokes the session server-side.
 //
-// Read-only except for creating and revoking one portal session.
+// Read-only except for creating and revoking portal sessions (and, with
+// SMOKE_PORTAL_NEW_PASSWORD, replacing the test user's temporary password).
 //
 // Usage:
 //   node scripts/portal-smoke.mjs --base http://localhost:3000 [--portal-base http://portal.localhost:3000]
@@ -19,6 +20,8 @@
 //   node scripts/portal-smoke.mjs --base http://localhost:3000 --portal-base http://localhost:3000 --portal-host portal.localhost:3000
 // Env:
 //   SMOKE_PORTAL_EMAIL, SMOKE_PORTAL_PASSWORD   portal test user (steps 3, 4, 6)
+//   SMOKE_PORTAL_NEW_PASSWORD                  if that user still has a temporary password: the
+//                                              password to change it to (checks the forced change)
 //   SMOKE_OTHER_CLIENT_ID                      a real property NOT assigned to that user (optional)
 //   VERCEL_AUTOMATION_BYPASS_SECRET            for protected Preview deployments (optional)
 
@@ -36,6 +39,7 @@ const PORTAL_BASE = args['portal-base']?.replace(/\/+$/, '')
 const PORTAL_HOST = args['portal-host'] // Host header override for PORTAL_BASE requests
 const EMAIL = process.env.SMOKE_PORTAL_EMAIL
 const PASSWORD = process.env.SMOKE_PORTAL_PASSWORD
+const NEW_PASSWORD = process.env.SMOKE_PORTAL_NEW_PASSWORD
 const OTHER_ID = process.env.SMOKE_OTHER_CLIENT_ID || '00000000-0000-4000-8000-000000000000'
 const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 
@@ -164,6 +168,25 @@ async function main() {
     check(login.status === 200 && !!token, 'portal login', `got ${login.status}`)
     if (!token) return
     const cookie = `jp_session=${token}`
+    const loginBody = await login.json().catch(() => null)
+
+    if (loginBody?.mustChangePassword) {
+      console.log('\n# Temporary password: everything but the password change is blocked')
+      const page = await hit(BASE + '/portal/home', { cookie })
+      check(locationPath(page, BASE)?.pathname === '/portal/change-password', '/portal/home → /portal/change-password', `got ${page.status}`)
+      for (const p of ['/api/portal/lists', `/api/portal/properties/${OTHER_ID}`]) {
+        const r = await hit(BASE + p, { cookie })
+        const b = await r.json().catch(() => null)
+        check(r.status === 403 && b?.code === 'password_change_required', `${p} → 403 password_change_required`, `got ${r.status}`)
+      }
+      if (!NEW_PASSWORD) {
+        console.log('(set SMOKE_PORTAL_NEW_PASSWORD to continue past the forced change)')
+        await hit(BASE + '/api/portal/auth/logout', { method: 'POST', cookie })
+        return
+      }
+      const ch = await hit(BASE + '/api/portal/auth/change-password', { method: 'POST', cookie, body: { currentPassword: PASSWORD, newPassword: NEW_PASSWORD } })
+      check(ch.status === 200, 'replace the temporary password', `got ${ch.status}`)
+    }
 
     const meRes = await hit(BASE + '/api/portal/me', { cookie })
     const me = await meRes.json().catch(() => null)

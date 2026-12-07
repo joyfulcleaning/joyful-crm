@@ -4,7 +4,8 @@ import { PORTAL_COOKIE, PortalPrincipal, readCookie, resolvePortalSession } from
 
 // ─── Client Portal authorisation ───────────────────────────────────────────────
 // Every portal route handler starts with requirePortalUser(request); every
-// portal page with getPortalUserFromCookies(). Which properties a user may see
+// portal page with getPortalUserFromCookies() (the signed-in layout sends
+// users with a temporary password to /change-password). Which properties a user may see
 // comes only from PortalUserClient (loaded with the session) — never from
 // anything the browser sends.
 
@@ -22,9 +23,23 @@ export type PortalGuard =
   | { user: PortalPrincipal; response?: undefined }
   | { user?: undefined; response: NextResponse }
 
-export async function requirePortalUser(request: Request): Promise<PortalGuard> {
+// While the user still has the temporary password Joyful gave them, only the
+// routes that let them replace it (and sign out / read their profile) pass:
+// pass { allowPendingPasswordChange: true } for those.
+export async function requirePortalUser(
+  request: Request,
+  opts: { allowPendingPasswordChange?: boolean } = {},
+): Promise<PortalGuard> {
   const user = await getPortalUser(request)
   if (!user) return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  if (user.mustChangePassword && !opts.allowPendingPasswordChange) {
+    return {
+      response: NextResponse.json(
+        { error: 'Please choose a new password first.', code: 'password_change_required' },
+        { status: 403 },
+      ),
+    }
+  }
   return { user }
 }
 

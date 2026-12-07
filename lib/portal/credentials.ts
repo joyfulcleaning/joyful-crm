@@ -2,18 +2,26 @@ import { createHash, randomBytes } from 'crypto'
 import bcrypt from 'bcryptjs'
 
 // ─── Client Portal credentials ─────────────────────────────────────────────────
-// Tokens (session cookie, invitation and reset links) are 256-bit random
+// Tokens (session cookie, "forgot password" links) are 256-bit random
 // strings; the database only ever stores their SHA-256 digest.
 
 export const MIN_PASSWORD_LENGTH = 10
 export const MAX_PASSWORD_LENGTH = 200
-export const INVITE_TTL_MS = 72 * 60 * 60 * 1000 // 72 h (Julio, 2026-12-07)
 export const RESET_TTL_MS = 60 * 60 * 1000 // 1 h
 
 const BCRYPT_COST = 12
 
 export function newToken(): string {
   return randomBytes(32).toString('base64url')
+}
+
+// Temporary password Joyful hands to a portal user, e.g. "k7mp-3xqa-9fde".
+// No look-alike characters (0/o, 1/l/i) so it can be read over the phone.
+const TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+export function newTemporaryPassword(): string {
+  const bytes = randomBytes(12)
+  const chars = Array.from(bytes, b => TEMP_ALPHABET[b % TEMP_ALPHABET.length])
+  return [chars.slice(0, 4), chars.slice(4, 8), chars.slice(8, 12)].map(g => g.join('')).join('-')
 }
 
 export function hashToken(token: string): string {

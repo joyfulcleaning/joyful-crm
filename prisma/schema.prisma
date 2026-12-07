@@ -180,7 +180,7 @@ model User {
   uploadedStaffDocuments StaffDocument[] @relation("StaffDocumentUploadedBy")
   staffRecords     StaffRecord[]    @relation("StaffRecordOwner")
   authoredStaffRecords StaffRecord[] @relation("StaffRecordAuthor")
-  invitedPortalUsers PortalUser[]   @relation("PortalUserInvitedBy")
+  createdPortalUsers PortalUser[]   @relation("PortalUserCreatedBy")
 
   @@index([staffGroupId])
   @@map("users")
@@ -1095,25 +1095,30 @@ model OAuthToken {
 // separate from staff `User`s: own table, own session cookie, own routes.
 // ─────────────────────────────────────────────
 
+// Created from the client's profile in the CRM (name, work email, work phone).
+// Joyful sets a temporary password; the user must replace it on next sign-in.
 model PortalUser {
   id              String    @id @default(uuid())
   name            String
   // Free text shown on requests, e.g. "Maintenance Supervisor", "Leasing".
   role            String?
-  // Always stored lower-case; the login identifier.
+  // Work email, always stored lower-case; the login identifier.
   email           String    @unique
+  // Work phone.
   phone           String?
   passwordHash    String?
-  status          String    @default("invited") // invited | active | disabled
-  // One-time links, stored only as a SHA-256 digest of the token.
-  inviteTokenHash String?   @unique
-  inviteExpiresAt DateTime?
+  // True after Joyful sets or resets the password: the portal only lets the
+  // user change it until they do.
+  mustChangePassword Boolean @default(true)
+  status          String    @default("active") // active | disabled
+  // "Forgot password?" link the user asks for themselves; stored only as a
+  // SHA-256 digest of the token.
   resetTokenHash  String?   @unique
   resetExpiresAt  DateTime?
   notifyEmail     Boolean   @default(true)
   lastLoginAt     DateTime?
-  invitedById     String?
-  invitedBy       User?     @relation("PortalUserInvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdById     String?
+  createdBy       User?     @relation("PortalUserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
   clients         PortalUserClient[]

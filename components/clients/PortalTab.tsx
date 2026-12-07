@@ -2,14 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
-import { Plus, Pencil, Send, Ban, RotateCcw, X, Copy, Check, Star, Search, Building2 } from 'lucide-react'
+import { Plus, Pencil, KeyRound, Ban, RotateCcw, X, Star, Search, Building2 } from 'lucide-react'
 import ErrorBanner from '@/components/ErrorBanner'
 import ConfirmModal from '@/components/modals/ConfirmModal'
+import TempPasswordModal, { TempPasswordResult } from './TempPasswordModal'
 import { fetchJsonOrThrow } from '@/lib/fetchJson'
 import { useI18n } from '@/lib/i18n'
 
-// Clients → Portal: invite / edit / disable Client Portal users, assign their
-// properties, and turn completion-photo access on per property. Admin only
+// Clients → Portal: everyone with Client Portal access across properties —
+// add / edit / reset password / disable, assign properties, and turn
+// completion-photo access on per property. Nothing here sends email. Admin only
 // (the /api/portal-users and /api/portal-access routes enforce it too).
 
 type PortalUserRow = {
@@ -18,11 +20,11 @@ type PortalUserRow = {
   role: string | null
   email: string
   phone: string | null
-  status: 'invited' | 'active' | 'disabled'
-  inviteExpiresAt: string | null
+  status: 'active' | 'disabled'
+  mustChangePassword: boolean
   lastLoginAt: string | null
   createdAt: string
-  invitedBy: { name: string } | null
+  createdBy: { name: string } | null
   clients: { clientId: string; isPrimary: boolean; client: { name: string; propertyCode: string | null } }[]
 }
 
@@ -35,21 +37,18 @@ type PropertyRow = {
   management: { name: string } | null
 }
 
-type InviteResult = { email: string; inviteLink: string; emailSent: boolean }
-
 const inputCls =
   'w-full bg-[var(--surface2)] border border-[var(--border)] rounded-lg px-3 py-2 text-sm text-[var(--text)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--accent)]'
 const labelCls = 'block text-[11px] font-semibold text-[var(--muted2)] uppercase tracking-wide mb-1'
 
-function displayStatus(u: PortalUserRow): 'active' | 'invited' | 'inviteExpired' | 'disabled' {
-  if (u.status === 'invited' && u.inviteExpiresAt && new Date(u.inviteExpiresAt).getTime() <= Date.now()) return 'inviteExpired'
-  return u.status
+function displayStatus(u: PortalUserRow): 'active' | 'mustChange' | 'disabled' {
+  if (u.status === 'disabled') return 'disabled'
+  return u.mustChangePassword ? 'mustChange' : 'active'
 }
 
 const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
   active: { bg: 'rgba(56,217,169,0.14)', fg: '#38d9a9' },
-  invited: { bg: 'rgba(132,120,212,0.16)', fg: '#8478D4' },
-  inviteExpired: { bg: 'rgba(245,158,11,0.15)', fg: '#f59e0b' },
+  mustChange: { bg: 'rgba(245,158,11,0.15)', fg: '#f59e0b' },
   disabled: { bg: 'rgba(248,113,113,0.14)', fg: '#f87171' },
 }
 
@@ -64,7 +63,8 @@ export default function PortalTab() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [editing, setEditing] = useState<PortalUserRow | 'new' | null>(null)
-  const [invite, setInvite] = useState<InviteResult | null>(null)
+  const [temp, setTemp] = useState<TempPasswordResult | null>(null)
+  const [resetTarget, setResetTarget] = useState<PortalUserRow | null>(null)
   const [disableTarget, setDisableTarget] = useState<PortalUserRow | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -92,11 +92,15 @@ export default function PortalTab() {
     [lang],
   )
 
-  async function resendInvite(u: PortalUserRow) {
+  async function resetPassword(u: PortalUserRow) {
     setBusyId(u.id); setActionError(null)
     try {
-      const data = await fetchJsonOrThrow(`/api/portal-users/${u.id}/invite`, { method: 'POST' })
-      setInvite({ email: u.email, inviteLink: data.inviteLink, emailSent: data.emailSent })
+      const data = await fetchJsonOrThrow(`/api/portal-users/${u.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+      setTemp({ email: u.email, temporaryPassword: data.temporaryPassword })
       load()
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err))
@@ -161,7 +165,7 @@ export default function PortalTab() {
           <button
             onClick={() => setEditing('new')}
             className="flex items-center gap-2 px-4 py-2 bg-[var(--accent)] hover:opacity-90 text-white text-sm font-semibold rounded-lg transition-all flex-shrink-0">
-            <Plus size={15} /> {P.invite}
+            <Plus size={15} /> {P.add}
           </button>
         </div>
 
@@ -185,7 +189,7 @@ export default function PortalTab() {
               <tbody>
                 {users.map(u => {
                   const st = displayStatus(u)
-                  const label = { active: P.statusActive, invited: P.statusInvited, inviteExpired: P.statusInviteExpired, disabled: P.statusDisabled }[st]
+                  const label = { active: P.statusActive, mustChange: P.statusMustChange, disabled: P.statusDisabled }[st]
                   const busy = busyId === u.id
                   return (
                     <tr key={u.id} className="border-b border-[var(--border)] last:border-0 align-top">
@@ -215,8 +219,8 @@ export default function PortalTab() {
                       <td className="py-3">
                         <div className="flex items-center justify-end gap-1">
                           <IconBtn title={P.edit} onClick={() => setEditing(u)} disabled={busy}><Pencil size={14} /></IconBtn>
-                          {u.status === 'invited' && (
-                            <IconBtn title={P.resendInvite} onClick={() => resendInvite(u)} disabled={busy}><Send size={14} /></IconBtn>
+                          {u.status !== 'disabled' && (
+                            <IconBtn title={P.resetPassword} onClick={() => setResetTarget(u)} disabled={busy}><KeyRound size={14} /></IconBtn>
                           )}
                           {u.status === 'disabled' ? (
                             <IconBtn title={P.enable} onClick={() => setStatus(u, 'active')} disabled={busy}><RotateCcw size={14} /></IconBtn>
@@ -283,13 +287,23 @@ export default function PortalTab() {
           onClose={() => setEditing(null)}
           onSaved={(result) => {
             setEditing(null)
-            if (result) setInvite(result)
+            if (result) setTemp(result)
             load()
           }}
         />
       )}
 
-      {invite && <InviteLinkModal invite={invite} onClose={() => setInvite(null)} />}
+      {temp && <TempPasswordModal result={temp} onClose={() => setTemp(null)} />}
+
+      <ConfirmModal
+        open={!!resetTarget}
+        title={P.resetTitle}
+        message={P.resetMessage(resetTarget?.name ?? '')}
+        confirmLabel={P.resetPassword}
+        onConfirm={() => { const u = resetTarget!; setResetTarget(null); resetPassword(u) }}
+        onCancel={() => setResetTarget(null)}
+        danger={false}
+      />
 
       <ConfirmModal
         open={!!disableTarget}
@@ -319,7 +333,7 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
   user: PortalUserRow | null
   properties: PropertyRow[]
   onClose: () => void
-  onSaved: (invite: InviteResult | null) => void
+  onSaved: (temp: TempPasswordResult | null) => void
 }) {
   const { t } = useI18n()
   const P = t.portalAdmin
@@ -329,7 +343,8 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
   const [phone, setPhone] = useState(user?.phone ?? '')
   const [selected, setSelected] = useState<string[]>(user?.clients.map(c => c.clientId) ?? [])
   const [primary, setPrimary] = useState<string | null>(user?.clients.find(c => c.isPrimary)?.clientId ?? null)
-  const [sendInvite, setSendInvite] = useState(true)
+  const [tempPassword, setTempPassword] = useState('')
+  const [notice, setNotice] = useState<string | null>(null)
   const [q, setQ] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -357,14 +372,20 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
       const payload = {
         name, role: role || null, email, phone: phone || null,
         clientIds: selected, primaryClientId: effectivePrimary,
-        ...(user ? {} : { sendInvite }),
+        ...(user ? {} : { temporaryPassword: tempPassword || null }),
       }
       const data = await fetchJsonOrThrow(user ? `/api/portal-users/${user.id}` : '/api/portal-users', {
         method: user ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
-      onSaved(!user && data?.inviteLink ? { email: data.user?.email ?? email, inviteLink: data.inviteLink, emailSent: !!data.emailSent } : null)
+      if (!user && data?.linkedExisting) {
+        // Existing account got the properties added — tell the admin, keep the modal.
+        setNotice(P.linkedExisting(data.user?.email ?? email))
+        setSaving(false)
+        return
+      }
+      onSaved(!user && data?.temporaryPassword ? { email: data.user?.email ?? email, temporaryPassword: data.temporaryPassword } : null)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
       setSaving(false)
@@ -433,11 +454,13 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
           </div>
 
           {!user && (
-            <label className="flex items-center gap-2 text-xs text-[var(--text)] cursor-pointer">
-              <input type="checkbox" checked={sendInvite} onChange={e => setSendInvite(e.target.checked)} className="accent-[var(--accent)]" />
-              {P.sendInviteNow}
-            </label>
+            <div>
+              <label className={labelCls}>{P.tempPassword}</label>
+              <input className={inputCls + ' font-mono'} autoComplete="new-password" value={tempPassword} onChange={e => setTempPassword(e.target.value)} />
+              <p className="text-[11px] text-[var(--muted)] mt-1">{P.tempPasswordHint}</p>
+            </div>
           )}
+          {notice && <div className="text-xs text-[var(--accent2)] bg-[rgba(56,217,169,0.08)] border border-[rgba(56,217,169,0.3)] rounded-lg px-3 py-2">{notice}</div>}
         </div>
         <div className="flex gap-3 px-6 py-4 border-t border-[var(--border)]">
           <button onClick={onClose}
@@ -446,7 +469,7 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
           </button>
           <button onClick={save} disabled={saving}
             className="flex-1 py-2 rounded-lg text-xs font-bold text-white bg-[var(--accent)] hover:opacity-90 disabled:opacity-60 transition-all">
-            {saving ? P.saving : user ? P.save : P.invite}
+            {saving ? P.saving : user ? P.save : P.add}
           </button>
         </div>
       </div>
@@ -454,33 +477,3 @@ function PortalUserModal({ user, properties, onClose, onSaved }: {
   )
 }
 
-function InviteLinkModal({ invite, onClose }: { invite: InviteResult; onClose: () => void }) {
-  const { t } = useI18n()
-  const P = t.portalAdmin
-  const [copied, setCopied] = useState(false)
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(invite.inviteLink)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch { /* clipboard blocked — the link is selectable */ }
-  }
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center px-4">
-      <div className="absolute inset-0 bg-black/75" onClick={onClose} />
-      <div className="relative bg-[var(--surface)] border border-[var(--border)] rounded-2xl w-full max-w-md p-6 shadow-[0_32px_100px_rgba(0,0,0,0.6)]">
-        <div className="text-sm font-bold text-[var(--text)] mb-2">{P.inviteLinkTitle}</div>
-        <p className={`text-xs mb-3 ${invite.emailSent ? 'text-[var(--muted2)]' : 'text-[var(--warn)]'}`}>
-          {invite.emailSent ? P.inviteSent(invite.email) : P.inviteNotSent}
-        </p>
-        <div className="flex gap-2">
-          <input readOnly value={invite.inviteLink} onFocus={e => e.currentTarget.select()} className={inputCls + ' text-xs font-mono'} />
-          <button onClick={copy} className="flex items-center gap-1 px-3 rounded-lg text-xs font-semibold border border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)]">
-            {copied ? <Check size={13} /> : <Copy size={13} />}{copied ? P.copied : P.copy}
-          </button>
-        </div>
-        <button onClick={onClose} className="mt-5 w-full py-2 rounded-lg text-xs font-bold text-white bg-[var(--accent)] hover:opacity-90">{P.close}</button>
-      </div>
-    </div>
-  )
-}

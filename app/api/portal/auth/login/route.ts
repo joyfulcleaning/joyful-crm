@@ -19,10 +19,10 @@ export async function POST(request: Request) {
 
     const user = await prisma.portalUser.findUnique({
       where: { email },
-      select: { id: true, status: true, passwordHash: true },
+      select: { id: true, status: true, passwordHash: true, mustChangePassword: true },
     })
-    // Invited (no password yet) and disabled accounts fail exactly like a
-    // wrong password, so the response never reveals which emails exist.
+    // Disabled accounts fail exactly like a wrong password, so the response
+    // never reveals which emails exist.
     const ok = await verifyPassword(password, user?.status === 'active' ? user.passwordHash : null)
     if (!user || !ok) return NextResponse.json({ error: WRONG }, { status: 401 })
 
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     })
     await prisma.portalUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
 
-    const res = NextResponse.json({ ok: true })
+    const res = NextResponse.json({ ok: true, mustChangePassword: user.mustChangePassword })
     res.cookies.set(cookie)
     return res
   } catch (error) {

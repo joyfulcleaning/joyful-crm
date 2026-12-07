@@ -7,7 +7,8 @@ vi.mock('@/lib/audit', () => ({ logAudit: async () => {} }))
 
 import { GET, POST } from '@/app/api/portal-users/route'
 import { PATCH as patchUser } from '@/app/api/portal-users/[id]/route'
-import { POST as resendInvite } from '@/app/api/portal-users/[id]/invite/route'
+import { POST as resetPassword } from '@/app/api/portal-users/[id]/reset-password/route'
+import { DELETE as removeProperty } from '@/app/api/portal-users/[id]/clients/[clientId]/route'
 import { PATCH as patchAccess } from '@/app/api/portal-access/[clientId]/route'
 
 const json = (url: string, method: string, body: unknown) =>
@@ -26,7 +27,8 @@ describe('portal admin routes are admin-only', () => {
     GET(new Request('http://localhost:3000/api/portal-users')),
     POST(json('http://localhost:3000/api/portal-users', 'POST', {})),
     patchUser(json('http://localhost:3000/api/portal-users/x', 'PATCH', {}), params({ id: 'x' })),
-    resendInvite(new Request('http://localhost:3000/api/portal-users/x/invite', { method: 'POST' }), params({ id: 'x' })),
+    resetPassword(json('http://localhost:3000/api/portal-users/x/reset-password', 'POST', {}), params({ id: 'x' })),
+    removeProperty(new Request('http://localhost:3000/api/portal-users/x/clients/c', { method: 'DELETE' }), params({ id: 'x', clientId: 'c' })),
     patchAccess(json('http://localhost:3000/api/portal-access/c', 'PATCH', { photoAccess: true }), params({ clientId: 'c' })),
   ]
 
@@ -64,6 +66,13 @@ describe('POST /api/portal-users validation', () => {
 
   it('drops property ids that do not exist', async () => {
     const res = await POST(json('http://localhost:3000/api/portal-users', 'POST', { name: 'Carlos', email: 'c@example.com', clientIds: ['ghost'] }))
+    expect(res.status).toBe(400)
+    expect(state.prisma.portalUser.create).not.toHaveBeenCalled()
+  })
+
+  it('rejects a temporary password shorter than 10 characters', async () => {
+    state.prisma.client.findMany = async () => [{ id: 'c1' }]
+    const res = await POST(json('http://localhost:3000/api/portal-users', 'POST', { name: 'Carlos', email: 'c@example.com', clientIds: ['c1'], temporaryPassword: 'short' }))
     expect(res.status).toBe(400)
     expect(state.prisma.portalUser.create).not.toHaveBeenCalled()
   })

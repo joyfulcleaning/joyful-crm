@@ -88,7 +88,7 @@ export default function LoginForm() {
     <form onSubmit={submit} method="post" noValidate>
       <span className="ey">Client Portal</span>
       <h2 className="fd">Welcome back</h2>
-      <p>Sign in with the email and password you set up from Joyful’s invitation.</p>
+      <p>Sign in with your work email and the password Joyful gave you.</p>
       {err && <div className="lg-err" role="alert">{err}</div>}
       <div className="fld">
         <label htmlFor="pt-email">Email</label>

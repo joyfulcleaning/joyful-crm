@@ -19,7 +19,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const { id } = await context.params
     const existing = await prisma.portalUser.findUnique({
       where: { id },
-      select: { id: true, status: true, passwordHash: true, email: true, clients: { select: { clientId: true, isPrimary: true } } },
+      select: { id: true, status: true, email: true, clients: { select: { clientId: true, isPrimary: true } } },
     })
     if (!existing) return NextResponse.json({ error: 'Portal user not found' }, { status: 404 })
 
@@ -36,10 +36,9 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     let disabling = false
     if (data.status === 'disabled' && existing.status !== 'disabled') {
       disabling = true
-      Object.assign(update, { status: 'disabled', inviteTokenHash: null, inviteExpiresAt: null, resetTokenHash: null, resetExpiresAt: null })
+      Object.assign(update, { status: 'disabled', resetTokenHash: null, resetExpiresAt: null })
     } else if (data.status === 'active' && existing.status === 'disabled') {
-      // Someone who never set a password goes back to "invited".
-      update.status = existing.passwordHash ? 'active' : 'invited'
+      update.status = 'active'
     }
 
     try {

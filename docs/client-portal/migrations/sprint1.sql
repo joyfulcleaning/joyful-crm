@@ -26,14 +26,13 @@ CREATE TABLE "portal_users" (
     "email" TEXT NOT NULL,
     "phone" TEXT,
     "passwordHash" TEXT,
-    "status" TEXT NOT NULL DEFAULT 'invited',
-    "inviteTokenHash" TEXT,
-    "inviteExpiresAt" TIMESTAMP(3),
+    "mustChangePassword" BOOLEAN NOT NULL DEFAULT true,
+    "status" TEXT NOT NULL DEFAULT 'active',
     "resetTokenHash" TEXT,
     "resetExpiresAt" TIMESTAMP(3),
     "notifyEmail" BOOLEAN NOT NULL DEFAULT true,
     "lastLoginAt" TIMESTAMP(3),
-    "invitedById" TEXT,
+    "createdById" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -70,9 +69,6 @@ CREATE TABLE "portal_sessions" (
 CREATE UNIQUE INDEX "portal_users_email_key" ON "portal_users"("email");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "portal_users_inviteTokenHash_key" ON "portal_users"("inviteTokenHash");
-
--- CreateIndex
 CREATE UNIQUE INDEX "portal_users_resetTokenHash_key" ON "portal_users"("resetTokenHash");
 
 -- CreateIndex
@@ -91,7 +87,7 @@ CREATE INDEX "portal_sessions_portalUserId_idx" ON "portal_sessions"("portalUser
 CREATE INDEX "portal_sessions_expiresAt_idx" ON "portal_sessions"("expiresAt");
 
 -- AddForeignKey
-ALTER TABLE "portal_users" ADD CONSTRAINT "portal_users_invitedById_fkey" FOREIGN KEY ("invitedById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "portal_users" ADD CONSTRAINT "portal_users_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "portal_user_clients" ADD CONSTRAINT "portal_user_clients_portalUserId_fkey" FOREIGN KEY ("portalUserId") REFERENCES "portal_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -101,6 +97,5 @@ ALTER TABLE "portal_user_clients" ADD CONSTRAINT "portal_user_clients_clientId_f
 
 -- AddForeignKey
 ALTER TABLE "portal_sessions" ADD CONSTRAINT "portal_sessions_portalUserId_fkey" FOREIGN KEY ("portalUserId") REFERENCES "portal_users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
 
 COMMIT;

@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { X, Pencil, Save, Building2, Home, Phone, Mail, MapPin, Calendar, Layers } from 'lucide-react'
 import { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS, PRIVATE_CUSTOMER_NAME, type PriceConditions } from './ManagementModal'
+import ClientPortalAccess from '@/components/clients/ClientPortalAccess'
 
 const FREQUENCIES = [
   { value: 'one_time', label: 'One-time' },
@@ -571,6 +572,9 @@ export default function ClientDetailModal({ client, open, onClose, onSuccess }: 
               </div>
             )}
           </div>
+
+          {/* Client Portal access — admins only, saves on its own */}
+          <ClientPortalAccess clientId={client.id} />
         </div>
 
         {/* Footer */}

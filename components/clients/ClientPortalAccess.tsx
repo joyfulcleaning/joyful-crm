@@ -1,0 +1,251 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
+import ConfirmModal from '@/components/modals/ConfirmModal'
+import TempPasswordModal, { TempPasswordResult } from './TempPasswordModal'
+import { fetchJsonOrThrow } from '@/lib/fetchJson'
+import { useI18n } from '@/lib/i18n'
+
+// "Client Portal access" section of a client's profile (admins only): who from
+// this property can sign in — name, work email (their login), work phone —
+// plus a temporary password Joyful hands over. Saves on its own, independent
+// of the profile's Edit / Save.
+
+type Access = {
+  id: string
+  name: string
+  role: string | null
+  email: string
+  phone: string | null
+  status: 'active' | 'disabled'
+  mustChangePassword: boolean
+  lastLoginAt: string | null
+  clients: { clientId: string; isPrimary: boolean; client: { name: string } }[]
+}
+
+const inputCls =
+  'w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] placeholder-[var(--muted)] focus:outline-none focus:border-[var(--accent)] transition-colors'
+const labelCls = 'text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5'
+
+const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err))
+
+export default function ClientPortalAccess({ clientId }: { clientId: string }) {
+  const { t } = useI18n()
+  const P = t.portalAdmin
+  const { data: session } = useSession()
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
+
+  const [people, setPeople] = useState<Access[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [form, setForm] = useState<{ id: string | null; name: string; role: string; email: string; phone: string; temp: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [temp, setTemp] = useState<TempPasswordResult | null>(null)
+  const [resetTarget, setResetTarget] = useState<Access | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<Access | null>(null)
+
+  function load() {
+    fetchJsonOrThrow(`/api/portal-users?clientId=${encodeURIComponent(clientId)}`)
+      .then(data => { setPeople(Array.isArray(data?.users) ? data.users : []); setError(null) })
+      .catch(err => setError(errMsg(err) || P.loadError))
+  }
+
+  useEffect(() => {
+    if (isAdmin) load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, clientId])
+
+  if (!isAdmin) return null
+
+  async function save() {
+    if (!form) return
+    setSaving(true); setError(null); setNotice(null)
+    try {
+      if (form.id) {
+        await fetchJsonOrThrow(`/api/portal-users/${form.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: form.name, role: form.role || null, email: form.email, phone: form.phone || null }),
+        })
+      } else {
+        const data = await fetchJsonOrThrow('/api/portal-users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: form.name, role: form.role || null, email: form.email, phone: form.phone || null,
+            clientIds: [clientId], primaryClientId: clientId, temporaryPassword: form.temp || null,
+          }),
+        })
+        if (data?.temporaryPassword) setTemp({ email: data.user?.email ?? form.email, temporaryPassword: data.temporaryPassword })
+        else if (data?.linkedExisting) setNotice(P.linkedExisting(data.user?.email ?? form.email))
+      }
+      setForm(null)
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
+    setSaving(false)
+  }
+
+  async function resetPassword(p: Access) {
+    setBusyId(p.id); setError(null); setNotice(null)
+    try {
+      const data = await fetchJsonOrThrow(`/api/portal-users/${p.id}/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+      setTemp({ email: p.email, temporaryPassword: data.temporaryPassword })
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
+    setBusyId(null)
+  }
+
+  async function removeAccess(p: Access) {
+    setBusyId(p.id); setError(null); setNotice(null)
+    try {
+      await fetchJsonOrThrow(`/api/portal-users/${p.id}/clients/${clientId}`, { method: 'DELETE' })
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
+    setBusyId(null)
+  }
+
+  return (
+    <div className="border-t border-[var(--border)] pt-4">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <div className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider flex items-center gap-1.5">
+            <KeyRound size={11} /> {P.sectionTitle}
+          </div>
+          <p className="text-[11px] text-[var(--muted)] mt-1">{P.sectionHint}</p>
+        </div>
+        {!form && (
+          <button
+            onClick={() => { setForm({ id: null, name: '', role: '', email: '', phone: '', temp: '' }); setNotice(null) }}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] text-[11px] font-semibold text-[var(--text)] hover:border-[var(--accent)] transition-all flex-shrink-0">
+            <Plus size={12} /> {P.giveAccess}
+          </button>
+        )}
+      </div>
+
+      {error && <div className="text-xs text-[var(--danger)] bg-[rgba(248,113,113,0.1)] border border-[rgba(248,113,113,0.3)] rounded-lg px-3 py-2 mb-3">{error}</div>}
+      {notice && <div className="text-xs text-[var(--accent2)] bg-[rgba(56,217,169,0.08)] border border-[rgba(56,217,169,0.3)] rounded-lg px-3 py-2 mb-3">{notice}</div>}
+
+      {form && (
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface2)] p-4 mb-3 space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>{P.name} *</label>
+              <input className={inputCls} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls}>{P.role}</label>
+              <input className={inputCls} value={form.role} placeholder={P.rolePlaceholder} onChange={e => setForm({ ...form, role: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls}>{P.email} *</label>
+              <input className={inputCls} type="email" autoComplete="off" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+            </div>
+            <div>
+              <label className={labelCls}>{P.phone}</label>
+              <input className={inputCls} type="tel" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+            </div>
+            {!form.id && (
+              <div className="col-span-2">
+                <label className={labelCls}>{P.tempPassword}</label>
+                <input className={inputCls + ' font-mono'} autoComplete="new-password" value={form.temp} onChange={e => setForm({ ...form, temp: e.target.value })} />
+                <p className="text-[10px] text-[var(--muted)] mt-1">{P.tempPasswordHint}</p>
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => { setForm(null); setError(null) }}
+              className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--text)]">
+              {P.cancel}
+            </button>
+            <button onClick={save} disabled={saving || !form.name.trim() || !form.email.trim()}
+              className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold hover:opacity-90 disabled:opacity-50">
+              {saving ? P.saving : P.save}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {people === null && !error && <div className="text-xs text-[var(--muted)]">{t.clientsPage.loading}</div>}
+      {people !== null && people.length === 0 && !form && <div className="text-xs text-[var(--muted)]">{P.sectionEmpty}</div>}
+      {people !== null && people.length > 0 && (
+        <div className="space-y-2">
+          {people.map(p => {
+            const others = p.clients.filter(c => c.clientId !== clientId).length
+            const status = p.status === 'disabled' ? 'disabled' : p.mustChangePassword ? 'mustChange' : 'active'
+            const statusLabel = { active: P.statusActive, mustChange: P.statusMustChange, disabled: P.statusDisabled }[status]
+            const statusColor = { active: '#38d9a9', mustChange: '#f59e0b', disabled: '#f87171' }[status]
+            return (
+              <div key={p.id} className="flex items-start gap-3 rounded-xl border border-[var(--border)] px-3 py-2.5">
+                <div className="flex-1 min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text)]">
+                    {p.name}{p.role && <span className="font-normal text-[var(--muted)]"> · {p.role}</span>}
+                  </div>
+                  <div className="text-[11px] text-[var(--muted2)] break-all">{p.email}{p.phone ? ` · ${p.phone}` : ''}</div>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className="text-[10px] font-semibold" style={{ color: statusColor }}>● {statusLabel}</span>
+                    {others > 0 && <span className="text-[10px] text-[var(--muted)]">{P.otherProperties(others)}</span>}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <SmallBtn title={P.edit} disabled={busyId === p.id}
+                    onClick={() => { setForm({ id: p.id, name: p.name, role: p.role ?? '', email: p.email, phone: p.phone ?? '', temp: '' }); setNotice(null) }}>
+                    <Pencil size={12} />
+                  </SmallBtn>
+                  {p.status !== 'disabled' && (
+                    <SmallBtn title={P.resetPassword} disabled={busyId === p.id} onClick={() => setResetTarget(p)}><KeyRound size={12} /></SmallBtn>
+                  )}
+                  <SmallBtn title={P.removeAccess} disabled={busyId === p.id} danger onClick={() => setRemoveTarget(p)}><Trash2 size={12} /></SmallBtn>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {temp && <TempPasswordModal result={temp} onClose={() => setTemp(null)} />}
+      <ConfirmModal
+        open={!!resetTarget}
+        title={P.resetTitle}
+        message={P.resetMessage(resetTarget?.name ?? '')}
+        confirmLabel={P.resetPassword}
+        onConfirm={() => { const p = resetTarget!; setResetTarget(null); resetPassword(p) }}
+        onCancel={() => setResetTarget(null)}
+        danger={false}
+      />
+      <ConfirmModal
+        open={!!removeTarget}
+        title={P.removeTitle}
+        message={P.removeMessage(removeTarget?.name ?? '')}
+        confirmLabel={P.removeAccess}
+        onConfirm={() => { const p = removeTarget!; setRemoveTarget(null); removeAccess(p) }}
+        onCancel={() => setRemoveTarget(null)}
+        danger
+      />
+    </div>
+  )
+}
+
+function SmallBtn({ children, title, onClick, disabled, danger }: {
+  children: React.ReactNode; title: string; onClick: () => void; disabled?: boolean; danger?: boolean
+}) {
+  return (
+    <button type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}
+      className={`p-1.5 rounded-lg border border-transparent text-[var(--muted2)] transition-all disabled:opacity-40 ${danger ? 'hover:text-[var(--danger)] hover:border-[var(--danger)]' : 'hover:text-[var(--text)] hover:border-[var(--border2)]'}`}>
+      {children}
+    </button>
+  )
+}
+

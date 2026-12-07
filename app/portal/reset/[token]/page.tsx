@@ -29,7 +29,7 @@ export default async function ResetPasswordPage({ params }: Props) {
         <>
           <h2 className="fd">Choose a new password</h2>
           <p>For <b>{user!.email}</b>. Other devices signed in to this account will be signed out.</p>
-          <SetPasswordForm token={token} mode="reset" />
+          <SetPasswordForm token={token} />
         </>
       ) : (
         <>

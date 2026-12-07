@@ -10,6 +10,7 @@ export type FakeSession = {
   lastSeenAt: Date | null
   portalUser: {
     id: string; name: string; email: string; role: string | null; phone: string | null; status: string
+    mustChangePassword: boolean
     clients: { clientId: string; isPrimary: boolean }[]
   }
 }
@@ -61,6 +62,7 @@ export function addSession(
     clients?: { clientId: string; isPrimary: boolean }[]
     revoked?: boolean
     expired?: boolean
+    mustChangePassword?: boolean
   } = {},
 ): string {
   const token = newToken()
@@ -76,6 +78,7 @@ export function addSession(
       role: 'Maintenance Supervisor',
       phone: null,
       status: opts.status ?? 'active',
+      mustChangePassword: opts.mustChangePassword ?? false,
       clients: opts.clients ?? [{ clientId: 'prop-A', isPrimary: true }],
     },
   })

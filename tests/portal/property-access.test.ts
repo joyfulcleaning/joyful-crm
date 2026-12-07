@@ -57,7 +57,6 @@ describe('GET /api/portal/properties/:id', () => {
     ['revoked session', { revoked: true }],
     ['expired session', { expired: true }],
     ['disabled user', { status: 'disabled' }],
-    ['invited user (no password yet)', { status: 'invited' }],
   ])('401 for a %s', async (_label, opts) => {
     const token = addSession(data, opts)
     const res = await getProperty(req(url('prop-A'), { cookie: `jp_session=${token}` }), params('prop-A'))
@@ -77,7 +76,7 @@ describe('GET /api/portal/me', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.properties.map((p: any) => p.id)).toEqual(['prop-B'])
-    expect(body.user).toEqual({ id: 'pu-1', name: 'Carlos Rivera', email: 'carlos@example.com', role: 'Maintenance Supervisor', phone: null })
+    expect(body.user).toEqual({ id: 'pu-1', name: 'Carlos Rivera', email: 'carlos@example.com', role: 'Maintenance Supervisor', phone: null, mustChangePassword: false })
   })
 
   it('401 without a session', async () => {
@@ -94,5 +93,24 @@ describe('GET /api/portal/lists', () => {
     expect(body.serviceTypes).not.toContain('Inspection Fee')
     expect(body.serviceTypes).toContain('Move In/Out')
     expect(body.serviceTypes).toHaveLength(14)
+  })
+})
+
+describe('temporary password from Joyful', () => {
+  it('blocks portal data until the user picks their own password', async () => {
+    const token = addSession(data, { mustChangePassword: true })
+    const cookie = `jp_session=${token}`
+    const prop = await getProperty(req(url('prop-A'), { cookie }), params('prop-A'))
+    expect(prop.status).toBe(403)
+    expect((await prop.json()).code).toBe('password_change_required')
+    const lists = await getLists(req('http://localhost:3000/api/portal/lists', { cookie }))
+    expect(lists.status).toBe(403)
+  })
+
+  it('still lets them read their profile (to show the change-password screen)', async () => {
+    const token = addSession(data, { mustChangePassword: true })
+    const me = await getMe(req('http://localhost:3000/api/portal/me', { cookie: `jp_session=${token}` }))
+    expect(me.status).toBe(200)
+    expect((await me.json()).user.mustChangePassword).toBe(true)
   })
 })

@@ -11,6 +11,7 @@ export const dynamic = 'force-dynamic'
 export default async function PortalAppLayout({ children }: { children: React.ReactNode }) {
   const [user, base] = await Promise.all([getPortalUserFromCookies(), getPortalBase()])
   if (!user) redirect(`${base}/login`)
+  if (user.mustChangePassword) redirect(`${base}/change-password`)
 
   const primaryId = primaryClientId(user)
   const primary = primaryId

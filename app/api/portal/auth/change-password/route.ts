@@ -8,7 +8,7 @@ import { badRequest, readJson, tooManyAttempts, withinPortalLimits } from '@/lib
 
 export async function POST(request: Request) {
   try {
-    const guard = await requirePortalUser(request)
+    const guard = await requirePortalUser(request, { allowPendingPasswordChange: true })
     if (guard.response) return guard.response
     const { user } = guard
 
@@ -18,6 +18,7 @@ export async function POST(request: Request) {
     const next = body?.newPassword
     const problem = passwordProblem(next)
     if (problem) return badRequest(problem)
+    if (next === current) return badRequest('Choose a password different from the current one.')
 
     const row = await prisma.portalUser.findUnique({ where: { id: user.id }, select: { passwordHash: true } })
     if (!(await verifyPassword(current, row?.passwordHash))) {
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
 
     await prisma.portalUser.update({
       where: { id: user.id },
-      data: { passwordHash: await hashPassword(next as string), resetTokenHash: null, resetExpiresAt: null },
+      data: { passwordHash: await hashPassword(next as string), mustChangePassword: false, resetTokenHash: null, resetExpiresAt: null },
     })
     // Keep this device signed in; sign out every other one.
     await revokeAllPortalSessions(user.id, user.sessionId)

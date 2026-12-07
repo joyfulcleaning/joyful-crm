@@ -21,6 +21,9 @@ export type PortalPrincipal = {
   email: string
   role: string | null
   phone: string | null
+  // Joyful set or reset the password: until the user picks their own, the
+  // portal only lets them change it (see requirePortalUser).
+  mustChangePassword: boolean
   clients: { clientId: string; isPrimary: boolean }[]
 }
 
@@ -74,7 +77,7 @@ export async function resolvePortalSession(token: string | null | undefined): Pr
     include: {
       portalUser: {
         select: {
-          id: true, name: true, email: true, role: true, phone: true, status: true,
+          id: true, name: true, email: true, role: true, phone: true, status: true, mustChangePassword: true,
           clients: { select: { clientId: true, isPrimary: true } },
         },
       },
@@ -98,6 +101,7 @@ export async function resolvePortalSession(token: string | null | undefined): Pr
     email: user.email,
     role: user.role,
     phone: user.phone,
+    mustChangePassword: user.mustChangePassword,
     clients: user.clients,
   }
 }
