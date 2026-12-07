@@ -45,7 +45,7 @@ The staff guard `getAuthUser()` never reads it, so a portal session gets 401 on 
    `npx prisma db execute --file docs/client-portal/migrations/sprint1.sql --schema prisma/schema.prisma`
 2. Deploy. Optional env var: `PORTAL_PUBLIC_URL` (Production only, once the subdomain is live:
    `https://portal.joyfulcleaningservicesnc.com`). Without it, links in portal emails point back to the host that
-   sent them (`…/portal/invite/…` on Preview).
+   sent them (`…/portal/reset/…` on Preview).
 3. Subdomain go-live (later): add `portal.joyfulcleaningservicesnc.com` to the Vercel project, CNAME `portal` →
    `cname.vercel-dns.com` at IONOS, set `PORTAL_PUBLIC_URL`.
 
