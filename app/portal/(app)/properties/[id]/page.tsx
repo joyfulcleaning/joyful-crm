@@ -35,6 +35,10 @@ export default async function PortalPropertyDetail({ params }: Props) {
           <div><small>City</small><b>{[property.city, property.state].filter(Boolean).join(', ') || '—'}</b></div>
           <div style={{ gridColumn: '1/-1' }}><small>Address</small><b>{[property.address, property.zip].filter(Boolean).join(' ') || '—'}</b></div>
         </div>
+        <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap' }}>
+          <Link className="btn btn-p btn-sm" href={`${base}/new?property=${property.id}`}><Icon n="plus" />Request a Unit Turn</Link>
+          <Link className="btn btn-g btn-sm" href={`${base}/requests?property=${property.id}`}>See requests <Icon n="chev" /></Link>
+        </div>
       </section>
       <section className="card">
         <div className="ch"><h3>Service photos</h3></div>

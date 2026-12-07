@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
+import { portalPendingCount, portalRequestsSignature } from '@/lib/portal/admin-requests'
 
 function sig(agg: { _count: { _all: number }; _max: { updatedAt: Date | null } }) {
   return `${agg._count._all}-${agg._max.updatedAt?.getTime() ?? 0}`
@@ -56,6 +57,19 @@ export async function GET(request: Request) {
     loans = `${sig(l)}|${sig(p)}`
   }
 
+  // Client Portal requests (web CRM only — the phone app doesn't show them
+  // yet). Admin-only, and never allowed to break this poll: if the portal
+  // tables are missing the counts simply stay empty.
+  let portalRequests = ''
+  let portalRequestsPending = 0
+  if (authUser.role === 'admin') {
+    try {
+      ;[portalRequests, portalRequestsPending] = await Promise.all([portalRequestsSignature(), portalPendingCount()])
+    } catch (err) {
+      console.error('sync-status: portal requests unavailable:', err)
+    }
+  }
+
   return NextResponse.json({
     loans,
     services: sig(services),
@@ -73,5 +87,7 @@ export async function GET(request: Request) {
     staffAbsences: sig(staffAbsences),
     absenceCalendar: sig(absenceCalendar),
     staffAbsencesPending,
+    portalRequests,
+    portalRequestsPending,
   })
 }

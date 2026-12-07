@@ -70,9 +70,10 @@ export default function Sidebar() {
         const res = await fetch('/api/sync-status')
         if (!res.ok) return
         const data = await res.json()
-        // Both queues on the Requests page: inbound leads and staff supply
-        // requests. The badge is "things waiting on you", not one of the two.
-        if (!cancelled) setAiPending((data.aiRequestsPending || 0) + (data.supplyRequestsPending || 0))
+        // Every queue on the Requests page: inbound leads, staff supply
+        // requests and Client Portal requests. The badge is "things waiting
+        // on you", not one of them.
+        if (!cancelled) setAiPending((data.aiRequestsPending || 0) + (data.supplyRequestsPending || 0) + (data.portalRequestsPending || 0))
       } catch {}
     }
     check()

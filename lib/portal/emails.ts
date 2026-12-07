@@ -15,11 +15,11 @@ export function portalLinkBase(request: Request): string {
   return url.origin + (isPortalHost(url.host) ? '' : PORTAL_PREFIX)
 }
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 }
 
-function layout(title: string, bodyHtml: string): string {
+export function layout(title: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"/></head>
@@ -44,7 +44,7 @@ function layout(title: string, bodyHtml: string): string {
 </html>`
 }
 
-function button(href: string, label: string): string {
+export function button(href: string, label: string): string {
   return `<p style="margin:24px 0;"><a href="${esc(href)}" style="display:inline-block;background:#5A49C0;color:#ffffff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:999px;">${esc(label)}</a></p>
       <p style="font-size:12px;color:#6f6889;margin:0;">Or paste this link into your browser:<br/><span style="word-break:break-all;">${esc(href)}</span></p>`
 }

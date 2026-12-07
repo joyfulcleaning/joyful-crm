@@ -7,9 +7,10 @@ import { usePortalBase } from './PortalBase'
 import SignOutButton from './SignOutButton'
 import { JOYFUL_PHONE_DISPLAY } from '@/lib/portal/constants'
 
-// Sprint 1 navigation. Calendar, Requests and Invoices join in Sprints 2–3.
+// Calendar and Invoices join in Sprint 3.
 const NAV: { path: string; label: string; icon: PortalIconName }[] = [
   { path: '/home', label: 'Home', icon: 'home' },
+  { path: '/requests', label: 'Requests', icon: 'list' },
   { path: '/properties', label: 'Properties', icon: 'bldg' },
   { path: '/account', label: 'Account', icon: 'user' },
 ]
@@ -17,10 +18,13 @@ const NAV: { path: string; label: string; icon: PortalIconName }[] = [
 export default function PortalShell({
   userName,
   companyLabel,
+  needsReply,
   children,
 }: {
   userName: string
   companyLabel: string
+  // Requests waiting on the user's answer (badge on Requests).
+  needsReply: number
   children: React.ReactNode
 }) {
   const base = usePortalBase()
@@ -28,7 +32,10 @@ export default function PortalShell({
   const path = base && full.startsWith(base) ? full.slice(base.length) || '/' : full
   const active = NAV.find(n => path === n.path || path.startsWith(n.path + '/'))
   const isPropertyDetail = /^\/properties\/[^/]+/.test(path)
-  const title = isPropertyDetail ? 'Property' : active?.label ?? 'Client Portal'
+  const isRequestDetail = /^\/requests\/[^/]+/.test(path)
+  const isNew = path === '/new'
+  const title = isNew ? 'Request a Unit Turn' : isPropertyDetail ? 'Property' : isRequestDetail ? 'Request' : active?.label ?? 'Client Portal'
+  const back = isPropertyDetail ? { href: '/properties', label: 'Properties' } : isRequestDetail ? { href: '/requests', label: 'Requests' } : null
 
   return (
     <div className="app">
@@ -39,8 +46,12 @@ export default function PortalShell({
         {NAV.map(n => (
           <Link key={n.path} href={base + n.path} className={'nv' + (active?.path === n.path ? ' on' : '')}>
             <Icon n={n.icon} />{n.label}
+            {n.path === '/requests' && needsReply > 0 && <span className="n">{needsReply}</span>}
           </Link>
         ))}
+        <Link className="btn btn-gold new" href={base + '/new'} style={{ textDecoration: 'none' }}>
+          <Icon n="plus" />Request a Unit Turn
+        </Link>
         <div className="bottom">
           Questions? {JOYFUL_PHONE_DISPLAY}
           <SignOutButton />
@@ -48,18 +59,29 @@ export default function PortalShell({
       </aside>
       <div className="main">
         <header className="top">
-          {isPropertyDetail && (
-            <Link className="back" href={base + '/properties'} style={{ textDecoration: 'none' }}>
-              <Icon n="chevl" />Properties
+          {back && (
+            <Link className="back" href={base + back.href} style={{ textDecoration: 'none' }}>
+              <Icon n="chevl" />{back.label}
             </Link>
           )}
           <h1 className="fd">{title}</h1>
+          {!isNew && (
+            <Link className="btn btn-p newb" href={base + '/new'} style={{ textDecoration: 'none' }}>
+              <Icon n="plus" />Request a Unit Turn
+            </Link>
+          )}
           <span className="av" aria-hidden="true">{(userName.trim()[0] || '?').toUpperCase()}</span>
         </header>
         <main className="pg">{children}</main>
       </div>
       <nav className="mnav" aria-label="Portal">
-        {NAV.map(n => (
+        {NAV.slice(0, 2).map(n => (
+          <Link key={n.path} href={base + n.path} className={active?.path === n.path ? 'on' : ''}>
+            <Icon n={n.icon} />{n.label}
+          </Link>
+        ))}
+        <Link className="plus" aria-label="Request a Unit Turn" href={base + '/new'}><Icon n="plus" /></Link>
+        {NAV.slice(2).map(n => (
           <Link key={n.path} href={base + n.path} className={active?.path === n.path ? 'on' : ''}>
             <Icon n={n.icon} />{n.label}
           </Link>

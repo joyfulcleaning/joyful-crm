@@ -449,6 +449,8 @@ model Client {
   estimateVisits EstimateVisit[]
   aiRequests     AiRequest[]
   portalUsers    PortalUserClient[]
+  portalRequests PortalRequest[]
+  portalChangeRequests PortalChangeRequest[]
 
   @@map("clients")
 }
@@ -493,6 +495,10 @@ model Service {
   invoiceItems    InvoiceItem[]
   noteThread      ServiceNote[]
   estimates       Estimate[]
+  // Client Portal: the request this service was created from (if any), and
+  // reschedule/cancellation requests clients sent for it.
+  portalRequest        PortalRequest?
+  portalChangeRequests PortalChangeRequest[]
 
   @@map("services")
 }
@@ -1123,6 +1129,8 @@ model PortalUser {
   updatedAt       DateTime  @updatedAt
   clients         PortalUserClient[]
   sessions        PortalSession[]
+  requests        PortalRequest[]
+  changeRequests  PortalChangeRequest[]
 
   @@map("portal_users")
 }
@@ -1161,4 +1169,146 @@ model PortalSession {
   @@index([portalUserId])
   @@index([expiresAt])
   @@map("portal_sessions")
+}
+
+// ─── Client Portal: requests (Sprint 2) ───────────────────────────────────────
+// Kept apart from AiRequest on purpose: that queue is read by the staff mobile
+// app, its badge and the ChatGPT connector, and its approval follows the phone
+// assistant's rules. Nothing here is on the calendar until an admin approves.
+// Staff ids (resolvedById, proposedById, staffUserId) are plain columns with no
+// foreign key, like AuditLog's actor name: history survives a staff account
+// being removed.
+
+// One row per unit. Units sent together share groupId.
+model PortalRequest {
+  id             String                @id @default(uuid())
+  // Reference shown to the client as PR-<number>; starts at 1001.
+  number         Int                   @unique @default(autoincrement())
+  groupId        String
+  clientId       String
+  portalUserId   String?
+  // Copied from the portal user when sent, so the request keeps saying who
+  // asked even if the profile changes later.
+  requesterName  String
+  requesterEmail String
+  requesterPhone String?
+  requesterRole  String?
+  unit           String
+  roomSize       String
+  serviceType    String
+  requestedDate  DateTime              @db.Date
+  unitNotes      String?
+  accessType     String
+  accessDetail   String?
+  instructions   String?
+  // received | in_review | needs_info | date_proposed | approved | rejected
+  status         String                @default("received")
+  // auto: calcPrices() prices it; manual: the admin types the price on approval.
+  priceMode      String
+  infoQuestion   String?
+  proposedDate   DateTime?             @db.Date
+  proposedTime   String?
+  proposedPrice  Decimal?              @db.Decimal(10, 2)
+  proposedNote   String?
+  proposedById   String?
+  rejectReason   String?
+  // Set in the same transaction that creates the service; unique, so one
+  // request can never produce two services.
+  serviceId      String?               @unique
+  // <portal user>:<submission id>:<row> — a retried submission returns the
+  // requests it already created instead of making new ones.
+  idempotencyKey String                @unique
+  resolvedById   String?
+  resolvedAt     DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  client         Client                @relation(fields: [clientId], references: [id])
+  portalUser     PortalUser?           @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+  service        Service?              @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  photos         PortalRequestPhoto[]
+  changeRequests PortalChangeRequest[]
+  events         PortalEvent[]
+
+  @@index([clientId, status])
+  @@index([status])
+  @@index([groupId])
+  @@index([portalUserId])
+  @@map("portal_requests")
+}
+
+// Photos of the unit's condition attached by the client. Files live in the
+// private "portal-request-photos" bucket; only signed URLs leave the server.
+model PortalRequestPhoto {
+  id          String        @id @default(uuid())
+  requestId   String
+  storagePath String        @unique
+  fileName    String?
+  contentType String
+  sizeBytes   Int
+  createdAt   DateTime      @default(now())
+  request     PortalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId])
+  @@map("portal_request_photos")
+}
+
+// A client asking to move or cancel a confirmed service. The service stays on
+// the calendar until an admin approves. At most one pending per service
+// (partial unique index in the SQL — Prisma can't express it).
+model PortalChangeRequest {
+  id             String         @id @default(uuid())
+  serviceId      String
+  clientId       String
+  requestId      String?
+  portalUserId   String?
+  requesterName  String
+  requesterEmail String
+  kind           String // reschedule | cancel
+  newDate        DateTime?      @db.Date
+  reason         String
+  status         String         @default("pending") // pending | approved | rejected
+  adminNote      String?
+  resolvedById   String?
+  resolvedAt     DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  service        Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  client         Client         @relation(fields: [clientId], references: [id])
+  request        PortalRequest? @relation(fields: [requestId], references: [id], onDelete: SetNull)
+  portalUser     PortalUser?    @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+  events         PortalEvent[]
+
+  @@index([serviceId, status])
+  @@index([status])
+  @@index([requestId])
+  @@map("portal_change_requests")
+}
+
+// History of each request: who did what (client, Joyful or the system),
+// messages, and every email sent / failed (failed ones can be retried from the
+// CRM). Client actions are recorded here because AuditLog only takes staff.
+model PortalEvent {
+  id              String               @id @default(uuid())
+  requestId       String?
+  changeRequestId String?
+  actor           String // client | joyful | system
+  actorName       String
+  portalUserId    String?
+  staffUserId     String?
+  kind            String
+  // Text the client sees (Joyful's question, the client's reply, a note).
+  message         String?
+  // Hidden from the client (email log entries, internal details).
+  internal        Boolean              @default(false)
+  data            Json?
+  emailTo         String?
+  emailStatus     String? // sent | failed | skipped | resent
+  createdAt       DateTime             @default(now())
+  request         PortalRequest?       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  changeRequest   PortalChangeRequest? @relation(fields: [changeRequestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@index([changeRequestId])
+  @@index([emailStatus])
+  @@map("portal_events")
 }

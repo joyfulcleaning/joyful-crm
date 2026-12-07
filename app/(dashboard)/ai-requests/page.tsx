@@ -1,11 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useSession } from 'next-auth/react'
 import { Eye, Pencil, Trash2 } from 'lucide-react'
 import { useSyncPoll } from '@/lib/useSyncPoll'
 import AiRequestModal from '@/components/modals/AiRequestModal'
 import ErrorBanner from '@/components/ErrorBanner'
 import SupplyRequestsPanel from '@/components/SupplyRequestsPanel'
+import PortalRequestsPanel, { usePortalPendingCount } from '@/components/portal-admin/PortalRequestsPanel'
 import { useI18n } from '@/lib/i18n'
 
 const STATUS_COLORS: Record<string, string> = {
@@ -33,8 +35,12 @@ export default function AiRequestsPage() {
   // One inbox, two queues: leads coming in from outside, and staff asking for
   // products from stock. They share nothing but the fact that both wait on the
   // admin, so they get a tab each instead of one mixed list.
-  const [tab, setTab] = useState<'customers' | 'supplies'>('customers')
+  const [tab, setTab] = useState<'customers' | 'supplies' | 'portal'>('customers')
   const [suppliesPending, setSuppliesPending] = useState(0)
+  // Client Portal requests: their own tab, admin only (the API refuses staff).
+  const portalPending = usePortalPendingCount()
+  const { data: session } = useSession()
+  const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
   const { t } = useI18n()
 
   const TYPE_LABELS: Record<string, string> = {
@@ -69,6 +75,13 @@ export default function AiRequestsPage() {
 
   useEffect(() => { load() }, [])
   useSyncPoll(['aiRequests'], load)
+
+  // Emails about portal requests link here with ?tab=portal (read after
+  // mount: the server render has no URL to look at).
+  useEffect(() => {
+    const wantsPortal = new URLSearchParams(window.location.search).get('tab') === 'portal'
+    if (wantsPortal) queueMicrotask(() => setTab('portal'))
+  }, [])
 
   // Drives the count on the Supply requests tab, so a new one is visible
   // without having to switch tabs to find out.
@@ -149,6 +162,7 @@ export default function AiRequestsPage() {
         {([
           { key: 'customers' as const, label: t.supplyRequestsPanel.tabCustomers, count: pendingCount },
           { key: 'supplies' as const, label: t.supplyRequestsPanel.tabSupplies, count: suppliesPending },
+          ...(isAdmin || tab === 'portal' ? [{ key: 'portal' as const, label: t.portalRequestsPanel.tab, count: portalPending }] : []),
         ]).map(tabItem => (
           <button
             key={tabItem.key}
@@ -170,7 +184,7 @@ export default function AiRequestsPage() {
         ))}
       </div>
 
-      {tab === 'supplies' ? <SupplyRequestsPanel /> : <>
+      {tab === 'portal' ? <PortalRequestsPanel /> : tab === 'supplies' ? <SupplyRequestsPanel /> : <>
       {loadError && <ErrorBanner message={loadError} onRetry={load} />}
 
       <div className="grid grid-cols-5 gap-2">

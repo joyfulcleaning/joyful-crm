@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { clientIp } from './session'
+import { PortalActionError } from './errors'
 
 // Small helpers shared by the /api/portal/* route handlers.
 
@@ -28,4 +29,14 @@ export function withinPortalLimits(request: Request, action: string, email: stri
   const ipOk = checkRateLimit(`portal-${action}-ip:${ip}`, perIp)
   const emailOk = email ? checkRateLimit(`portal-${action}:${email}`, perEmail) : true
   return ipOk && emailOk
+}
+
+// Turns a PortalActionError (./errors) into its JSON response;
+// anything else is logged and becomes a 500 with `fallback` as the message.
+export function actionError(err: unknown, where: string, fallback: string): NextResponse {
+  if (err instanceof PortalActionError) {
+    return NextResponse.json({ error: err.message }, { status: err.status })
+  }
+  console.error(`[${where}]`, err)
+  return NextResponse.json({ error: fallback }, { status: 500 })
 }

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/prisma'
-import { getPortalUserFromCookies, primaryClientId } from '@/lib/portal/auth'
+import { getPortalUserFromCookies, portalClientIds, primaryClientId } from '@/lib/portal/auth'
+import { CLIENT_TURN_STATUSES } from '@/lib/portal/request-status'
 import { getPortalBase } from '@/lib/portal/base'
 import PortalShell from '@/components/portal/PortalShell'
 
@@ -22,8 +23,13 @@ export default async function PortalAppLayout({ children }: { children: React.Re
     ? primary.name + (others > 0 ? ` +${others}` : '')
     : 'No properties yet'
 
+  // Badge on Requests. Never allowed to take the whole portal down.
+  const needsReply = await prisma.portalRequest
+    .count({ where: { clientId: { in: portalClientIds(user) }, status: { in: CLIENT_TURN_STATUSES } } })
+    .catch(() => 0)
+
   return (
-    <PortalShell userName={user.name} companyLabel={companyLabel}>
+    <PortalShell userName={user.name} companyLabel={companyLabel} needsReply={needsReply}>
       {children}
     </PortalShell>
   )
