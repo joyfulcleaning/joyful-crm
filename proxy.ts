@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextFetchEvent, NextRequest } from 'next/server'
 import { withAuth, type NextRequestWithAuth } from 'next-auth/middleware'
-import { isPortalHost, isStaffPage, routeOnPortalHost } from '@/lib/portal/host'
+import { crmHostPortalRedirect, isPortalHost, isStaffPage, routeOnPortalHost } from '@/lib/portal/host'
 
 // Next 16 renamed middleware.ts → proxy.ts. Two jobs:
 //
@@ -9,6 +9,8 @@ import { isPortalHost, isStaffPage, routeOnPortalHost } from '@/lib/portal/host'
 //    had — no session → redirect to /login?callbackUrl=…
 // 2. The Client Portal subdomain (portal.*): only portal pages and
 //    /api/portal/* exist there; see lib/portal/host.ts for the rules.
+// 3. /portal pages on the CRM's domain in production → the subdomain
+//    (PORTAL_PUBLIC_URL), so the CRM's address never reaches clients.
 //
 // Portal sessions are never checked here — every portal page and route
 // verifies its own session server-side (lib/portal/auth.ts).
@@ -36,6 +38,12 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
     }
   }
 
+  const toSubdomain = crmHostPortalRedirect(pathname, search, {
+    publicUrl: process.env.PORTAL_PUBLIC_URL,
+    production: process.env.VERCEL_ENV === 'production',
+  })
+  if (toSubdomain) return NextResponse.redirect(toSubdomain, 308)
+
   if (isStaffPage(pathname)) {
     return (await staffAuth(request as NextRequestWithAuth, event)) ?? NextResponse.next()
   }
@@ -56,6 +64,8 @@ export const config = {
     '/analytics/:path*',
     '/export/:path*',
     '/settings/:path*',
+    // Portal pages on the CRM's domain (redirected to the subdomain in production).
+    '/portal/:path*',
     // Every path on the portal subdomain (static chunks excluded). Must stay a
     // literal: matchers are read at build time. Mirrors isPortalHost().
     {

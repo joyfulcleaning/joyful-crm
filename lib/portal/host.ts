@@ -38,6 +38,21 @@ function startsWithSegment(pathname: string, prefix: string): boolean {
   return pathname === prefix || pathname.startsWith(prefix + '/')
 }
 
+// On the CRM's own domain in production, portal pages move to the portal
+// subdomain, so clients never see (or pass around) the CRM's address. Only
+// pages: /api/portal stays where it is. Previews keep /portal so changes can
+// be tried there. Returns the absolute URL to redirect to, or null.
+export function crmHostPortalRedirect(
+  pathname: string,
+  search: string,
+  opts: { publicUrl: string | undefined; production: boolean },
+): string | null {
+  const base = opts.publicUrl?.trim().replace(/\/+$/, '')
+  if (!opts.production || !base) return null
+  if (!startsWithSegment(pathname, PORTAL_PREFIX)) return null
+  return base + (pathname.slice(PORTAL_PREFIX.length) || '/') + search
+}
+
 // Last path segment has a file extension, e.g. /Joyful.ttf or /icon-192.png.
 function looksLikeStaticFile(pathname: string): boolean {
   const last = pathname.slice(pathname.lastIndexOf('/') + 1)

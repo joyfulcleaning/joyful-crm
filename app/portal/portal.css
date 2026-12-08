@@ -575,3 +575,8 @@
 .jp .np .np-i span span{display:block;font-size:12.5px;color:var(--mute)}
 .jp .np{max-height:70vh;overflow:auto}
 .jp .gal .ph-tag{position:absolute;left:8px;bottom:8px;background:rgba(20,14,48,.72);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px}
+/* Website → portal hand-off (Claude Design): the sign-in screens fade in over
+   0.2 s, the same time the website takes to fade out. */
+@keyframes jp-fade-in{from{opacity:0}to{opacity:1}}
+.jp .login{animation:jp-fade-in .2s ease-out both}
+@media (prefers-reduced-motion:reduce){.jp .login{animation:none}}
