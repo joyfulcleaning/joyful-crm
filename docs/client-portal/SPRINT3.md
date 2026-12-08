@@ -49,6 +49,20 @@ never for incomplete services / other properties / access off, no videos, invoic
 PDF 403, overdue total = invoices list, one rating per completed service, low-rating alert, change request on a CRM
 service, reminder only where turned on, only to users with email on, never twice.
 
+## Production test run (2026-12-07)
+
+- `sprint3.sql` applied; clients / services / invoices unchanged by it (51 / 1855 / 411).
+- End-to-end on the production database with the **Nathasha Salcedo** test client (local `next start`, same code):
+  **46/46** — services view (60 real + 3 temporary TEST services, no prices/notes/crew), photos (before → after, no
+  video, resized), other-property 403s (service, photos, rating, change, invoice PDF), ratings (only completed, once,
+  2-star alert), change request on a CRM service (pending → rejected, service untouched), invoices + PDF (portal and
+  staff), bell (unread → read), email preference, profile switches, reminder cron (sent once, second run 0).
+- Sprint 1 smoke (signed out): **38/38** (portal host `/calendar` is now a portal page). Every GET route outside
+  `/api/portal` refuses the portal cookie, except `/api/calendar/test.ics`, a pre-existing public test feed with
+  made-up data (no session involved).
+- Cleanup: the 3 TEST services (and their photos rows, rating, change request, reminder log) deleted; Nathasha's
+  photo access and reminders back off; test session removed; her portal user back to "must change password".
+
 ## Rollback
 
 Code first (redeploy without Sprint 3), then `migrations/sprint3-rollback.sql`.

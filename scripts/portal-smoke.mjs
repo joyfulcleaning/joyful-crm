@@ -248,11 +248,17 @@ async function main() {
       const res = await hit(PORTAL_BASE + '/login', { portal: true })
       check(res.status === 200, '/login renders', `got ${res.status}`)
     }
-    for (const p of [...STAFF_PAGES, '/ai-requests', '/login/../dashboard']) {
+    // The portal has its own /calendar (Sprint 3): there it is a portal page,
+    // so signed-out visitors go to the portal sign-in instead of a 404.
+    for (const p of [...STAFF_PAGES.filter(x => x !== '/calendar'), '/ai-requests', '/login/../dashboard']) {
       const res = await hit(PORTAL_BASE + p, { portal: true })
       check(res.status === 404, `${p} → 404`, `got ${res.status}`)
     }
-    for (const p of ['/api/services', '/api/management', '/api/auth/session', '/api/portal-users']) {
+    {
+      const res = await hit(PORTAL_BASE + '/calendar', { portal: true })
+      check(locationPath(res, PORTAL_BASE)?.pathname === '/login', '/calendar → portal /login', `got ${res.status} ${res.headers.get('location') ?? ''}`)
+    }
+    for (const p of ['/api/services', '/api/management', '/api/auth/session', '/api/portal-users', '/api/portal-requests', '/api/portal-ratings', '/api/invoices']) {
       const res = await hit(PORTAL_BASE + p, { portal: true })
       check(res.status === 404, `${p} → 404`, `got ${res.status}`)
     }
