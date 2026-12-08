@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { hashToken, isTokenShaped, newToken } from './credentials'
+import { PORTAL_COOKIE } from './host'
 
 // ─── Client Portal sessions ────────────────────────────────────────────────────
 // Deliberately nothing in common with the staff login: a different cookie name,
@@ -8,7 +9,7 @@ import { hashToken, isTokenShaped, newToken } from './credentials'
 // guard on every staff API — never reads this cookie, so a portal session can
 // not reach staff routes.
 
-export const PORTAL_COOKIE = 'jp_session'
+export { PORTAL_COOKIE } from './host'
 
 const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000 // "Remember me": 30 days
 const SHORT_MS = 12 * 60 * 60 * 1000 // otherwise a browser-session cookie, 12 h max server-side

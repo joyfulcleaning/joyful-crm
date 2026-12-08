@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { NextFetchEvent, NextRequest } from 'next/server'
 import { withAuth, type NextRequestWithAuth } from 'next-auth/middleware'
-import { crmHostPortalRedirect, isPortalHost, isStaffPage, routeOnPortalHost } from '@/lib/portal/host'
+import { crmHostPortalRedirect, isPortalHost, isStaffPage, PORTAL_COOKIE, routeOnPortalHost } from '@/lib/portal/host'
 
 // Next 16 renamed middleware.ts → proxy.ts. Two jobs:
 //
@@ -25,6 +25,12 @@ export async function proxy(request: NextRequest, event: NextFetchEvent) {
   const { pathname, search } = request.nextUrl
 
   if (isPortalHost(request.headers.get('host'))) {
+    // The website's "Client Portal" link lands on /. Without a portal cookie
+    // there is nobody to look up: go straight to sign-in, one hop and no
+    // database call. With one, the root page checks the session as before.
+    if (pathname === '/' && !request.cookies.get(PORTAL_COOKIE)?.value) {
+      return NextResponse.redirect(new URL('/login' + search, request.url))
+    }
     const decision = routeOnPortalHost(pathname)
     switch (decision.kind) {
       case 'pass':

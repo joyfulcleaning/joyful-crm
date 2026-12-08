@@ -13,6 +13,8 @@
 
 export const PORTAL_PREFIX = '/portal'
 export const PORTAL_API_PREFIX = '/api/portal'
+// Name of the portal session cookie (lib/portal/session.ts uses this one).
+export const PORTAL_COOKIE = 'jp_session'
 
 // Any host whose first label is "portal" is the portal. Kept as a fixed rule
 // (not an env var) because proxy.ts's matcher has to be a build-time constant

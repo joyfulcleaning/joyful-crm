@@ -20,8 +20,8 @@ async function staffCookie() {
 
 describe('proxy on the portal subdomain', () => {
   it('rewrites pages into /portal', async () => {
-    const res = await proxy(request(PORTAL, '/'), event)
-    expect(res.headers.get('x-middleware-rewrite')).toBe(`https://${PORTAL}/portal`)
+    const res = await proxy(request(PORTAL, '/home'), event)
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`https://${PORTAL}/portal/home`)
   })
 
   it('staff pages land on the portal 404, even with a staff session', async () => {
@@ -117,5 +117,17 @@ describe('portal pages on the CRM domain', () => {
       const res = await proxy(request(PORTAL, '/portal/home'), event)
       expect(new URL(res.headers.get('location')!).pathname).toBe('/home')
     })
+  })
+})
+
+describe('portal root on the subdomain', () => {
+  it('no portal cookie → straight to /login (no database call)', async () => {
+    const res = await proxy(request(PORTAL, '/'), event)
+    expect(res.status).toBe(307)
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/login')
+  })
+  it('with a portal cookie → the root page decides (Home or sign-in)', async () => {
+    const res = await proxy(request(PORTAL, '/', `jp_session=${'A'.repeat(43)}`), event)
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`https://${PORTAL}/portal`)
   })
 })
