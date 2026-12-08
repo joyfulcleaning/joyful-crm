@@ -19,6 +19,8 @@ export type CalEvent = {
   roomSize: string
   // For requests not confirmed yet: 'Requested' or 'Proposed'.
   dateLabel: string
+  // A reschedule or cancellation the client asked for and Joyful hasn't answered.
+  change: null | { kind: 'reschedule' | 'cancel'; newDate: string | null }
   propertyId: string
   propertyName: string
   status: PortalStatusKey
@@ -54,6 +56,14 @@ const minutes = (t: string) => {
   return m ? (Number(m[1]) % 12) * 60 + Number(m[2]) + (m[3] === 'PM' ? 720 : 0) : 24 * 60
 }
 const byTime = (x: CalEvent, y: CalEvent) => minutes(x.time) - minutes(y.time)
+// Within a day, cancelled services go last so the live ones get the visible slots.
+const byDayOrder = (x: CalEvent, y: CalEvent) =>
+  Number(x.status === 'cancelled') - Number(y.status === 'cancelled') || byTime(x, y)
+const changeText = (c: NonNullable<CalEvent['change']>) => c.kind === 'cancel'
+  ? 'Cancellation requested · waiting for Joyful'
+  : `Reschedule to ${c.newDate ? fmt(c.newDate, { weekday: 'short', month: 'short', day: 'numeric' }) : 'a new date'} requested · waiting for Joyful`
+const evCls = (e: CalEvent, base: string) =>
+  base + (e.unconfirmed ? ' dash' : '') + (e.status === 'cancelled' ? ' can' : '') + (e.change ? ' chg' : '')
 
 export default function PortalCalendar({ events, properties, today, historyDays }: {
   events: CalEvent[]
@@ -82,7 +92,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
   const visible = events.filter(e => prop === 'all' || e.propertyId === prop)
   const byDay: Record<string, CalEvent[]> = {}
   for (const e of visible) (byDay[e.date] ||= []).push(e)
-  for (const k of Object.keys(byDay)) byDay[k].sort(byTime)
+  for (const k of Object.keys(byDay)) byDay[k].sort(byDayOrder)
 
   const shift = (n: number) => {
     if (view === 'month') setAnchor(toKey(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + n, 1))))
@@ -92,7 +102,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
     ? fmt(toKey(first), { month: 'long', year: 'numeric' })
     : `${fmt(toKey(wStart), { month: 'short', day: 'numeric' })} – ${fmt(toKey(wEnd), wStart.getUTCMonth() === wEnd.getUTCMonth() ? { day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })}`
   const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
-  const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byTime(x, y))
+  const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byDayOrder(x, y))
   const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
   const short = (e: CalEvent) => [e.unit, e.serviceType.replace(' Cleaning', '')].filter(Boolean).join(' · ')
   const tooOld = toKey(addDays(fromKey(today), -historyDays))
@@ -102,6 +112,8 @@ export default function PortalCalendar({ events, properties, today, historyDays 
     requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
   }
   const dayEvents = byDay[selected] || []
+  const dayCancelled = dayEvents.filter(e => e.status === 'cancelled').length
+  const dayLive = dayEvents.length - dayCancelled
   const selectedPast = selected < today
 
   return (
@@ -136,15 +148,15 @@ export default function PortalCalendar({ events, properties, today, historyDays 
               const evs = byDay[k] || []
               return (
                 <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past ? ' can' : '') + (k === selected ? ' sel' : '')}
-                  role="button" tabIndex={0} aria-pressed={k === selected} aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} service${evs.length === 1 ? '' : 's'}`}
+                  role="button" tabIndex={0} aria-pressed={k === selected} aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} item${evs.length === 1 ? '' : 's'}`}
                   onClick={() => pick(k)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(k) } }}>
                   <span className="dn">{d.getUTCDate()}</span>
                   {!past && <button className="add" title="Request a unit turn on this day" aria-label="Request a unit turn on this day" onClick={e => { e.stopPropagation(); newOn(k) }}>+</button>}
                   {evs.slice(0, 3).map(e => (
-                    <Link key={e.id} href={base + e.href} className={'ev' + (e.unconfirmed ? ' dash' : '')} style={{ background: COLORS[e.status].bg, color: COLORS[e.status].color, textDecoration: 'none' }}
+                    <Link key={e.id} href={base + e.href} className={evCls(e, 'ev')} style={{ background: COLORS[e.status].bg, color: COLORS[e.status].color }}
                       onClick={ev => ev.stopPropagation()}
-                      title={`${e.serviceType} · ${e.propertyName}${e.unit ? ' · ' + e.unit : ''}`}>
-                      {short(e)}
+                      title={`${e.serviceType} · ${e.propertyName}${e.unit ? ' · ' + e.unit : ''}${e.status === 'cancelled' ? ' · Cancelled' : ''}${e.change ? ' · ' + changeText(e.change) : ''}`}>
+                      {e.change && <span aria-hidden="true">↻ </span>}{short(e)}
                     </Link>
                   ))}
                   {evs.length > 3 && <button className="lnk" style={{ fontSize: 11.5, textAlign: 'left' }} onClick={ev => { ev.stopPropagation(); pick(k) }}>+{evs.length - 3} more</button>}
@@ -166,12 +178,13 @@ export default function PortalCalendar({ events, properties, today, historyDays 
                   {evs.map(e => {
                     const c = COLORS[e.status]
                     return (
-                      <Link key={e.id} href={base + e.href} className={'wev' + (e.unconfirmed ? ' dash' : '')} style={{ borderLeftColor: c.bg === '#3F3186' || c.bg === '#2C2266' ? c.bg : c.color, textDecoration: 'none' }}>
+                      <Link key={e.id} href={base + e.href} className={evCls(e, 'wev')} style={{ borderLeftColor: c.bg === '#3F3186' || c.bg === '#2C2266' ? c.bg : c.color, textDecoration: 'none' }}>
                         <small>{e.time || (e.status === 'proposed' ? 'Proposed' : e.unconfirmed ? 'Not confirmed' : '')}</small>
                         <b>{e.unit || '—'}</b>
                         <span>{e.serviceType}</span>
                         <span className="wp">{e.propertyName}</span>
                         <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
+                        {e.change && <span className="chg-n">↻ {e.change.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}
                       </Link>
                     )
                   })}
@@ -188,6 +201,8 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         <span><i style={{ background: '#dbeefe' }}></i>In progress</span>
         <span><i style={{ background: '#3F3186' }}></i>Completed / invoiced</span>
         <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 1.5px #4a3aa8' }}></i>Request — not confirmed yet</span>
+        <span><i style={{ background: '#dff3ec', boxShadow: 'inset 0 0 0 2px #c9921b' }}></i>↻ Change requested</span>
+        <span><i style={{ background: '#fbe3e7' }}></i><s>Cancelled</s></span>
         <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Click a day to see its services · + to request a unit turn</span>
       </div>
       {anchor < tooOld && <p style={{ fontSize: 13, marginTop: 8 }}>The calendar shows the last {historyDays} days and everything ahead.</p>}
@@ -196,7 +211,10 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         <div className="ch">
           <div>
             <h3>{fmt(selected, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h3>
-            <span className="dayp-n">{dayEvents.length === 0 ? 'Nothing scheduled' : `${dayEvents.length} service${dayEvents.length === 1 ? '' : 's'}`}{selected === today ? ' · Today' : ''}</span>
+            <span className="dayp-n">
+              {dayLive === 0 && dayCancelled === 0 ? 'Nothing scheduled' : `${dayLive} service${dayLive === 1 ? '' : 's'}`}
+              {dayCancelled > 0 ? ` · ${dayCancelled} cancelled` : ''}{selected === today ? ' · Today' : ''}
+            </span>
           </div>
           {!selectedPast && <button className="btn btn-p btn-sm" onClick={() => newOn(selected)}><Icon n="plus" />Request a unit turn on this day</button>}
         </div>
@@ -204,12 +222,13 @@ export default function PortalCalendar({ events, properties, today, historyDays 
           <div className="empty"><b>No services on this day</b>{selectedPast ? 'Pick another day on the calendar.' : 'Use the button above to request a unit turn.'}</div>
         )}
         {dayEvents.map(e => (
-          <Link className="row dr" key={e.id} href={base + e.href}>
+          <Link className={'row dr' + (e.status === 'cancelled' ? ' can' : '')} key={e.id} href={base + e.href}>
             <span className="dr-t">{e.time || (e.unconfirmed ? 'Time TBD' : '—')}</span>
             <span className="tx">
               <b>{[e.unit || '—', e.serviceType].join(' · ')}</b>
               <span>{[e.propertyName, e.roomSize, e.reference].filter(Boolean).join(' · ')}</span>
               {e.unconfirmed && <span className="dr-n">Not confirmed yet · {e.dateLabel || 'Requested'} date</span>}
+              {e.change && <span className="dr-n">↻ {changeText(e.change)}</span>}
             </span>
             <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
           </Link>
@@ -226,7 +245,8 @@ export default function PortalCalendar({ events, properties, today, historyDays 
           {listEvents.map(e => (
             <Link className="row" key={e.id} href={base + e.href}>
               <span className="dt"><b>{Number(e.date.slice(8, 10))}</b><span>{fmt(e.date, { weekday: 'short' })}</span></span>
-              <span className="tx"><b>{e.serviceType}</b><span>{[e.propertyName, e.unit, e.time].filter(Boolean).join(' · ')}</span></span>
+              <span className="tx"><b>{e.serviceType}</b><span>{[e.propertyName, e.unit, e.time].filter(Boolean).join(' · ')}</span>
+                {e.change && <span className="chg-n">↻ {e.change.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}</span>
               <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
             </Link>
           ))}

@@ -607,3 +607,14 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .dr .tx span{display:block}
 .jp .dr .tx .dr-n{color:#8a5d06;font-weight:600;font-size:12.5px}
 @media (max-width:860px){.jp .dayp{display:none}}
+/* Pending change (reschedule / cancellation asked, not answered yet) and cancelled services */
+.jp .ev{text-decoration:none}
+.jp .ev.chg{box-shadow:inset 0 0 0 2px #c9921b}
+.jp .ev.can{text-decoration:line-through;opacity:.8}
+.jp .wev.can b,.jp .wev.can span:not(.chip){text-decoration:line-through}
+.jp .wev.can{opacity:.8}
+.jp .wev.chg{box-shadow:inset 0 0 0 2px #c9921b}
+.jp .chg-n,.jp .row .tx .chg-n,.jp .wev .chg-n{display:block;color:var(--gold-d);font-weight:700;font-size:12px;margin-top:2px}
+.jp .dr.can .tx b,.jp .dr.can .dr-t{text-decoration:line-through;color:var(--mute)}
+.jp .dr.can .dr-t{background:var(--surface)}
+

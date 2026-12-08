@@ -72,7 +72,8 @@ export default async function PortalHome() {
             {upcoming.map(r => (
               <Link className="row" key={r.id} href={r.request ? `${base}/requests/${r.request.id}` : `${base}/services/${r.id}`}>
                 <span className="dt"><b>{Number(r.date.slice(8, 10))}</b><span>{formatYmd(r.date, { weekday: 'short' })}</span></span>
-                <span className="tx"><b>{r.serviceType}</b><span>{[r.propertyName, r.unit, r.time].filter(Boolean).join(' · ')}</span></span>
+                <span className="tx"><b>{r.serviceType}</b><span>{[r.propertyName, r.unit, r.time].filter(Boolean).join(' · ')}</span>
+                  {r.changeRequested && <span className="chg-n">↻ {r.changeRequested.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}</span>
                 <span className={'chip ' + r.statusCls}><i></i>{r.statusLabel}</span>
               </Link>
             ))}
