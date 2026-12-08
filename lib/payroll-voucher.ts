@@ -7,7 +7,7 @@ import { sendPlainEmail } from './email'
 
 /**
  * Pay voucher: a one-page PDF for one payroll payment, emailed to the person
- * paid. Bilingual (Spanish / English) because there is no per-person language.
+ * paid. In English (Julio's call, 2026-12-05).
  * It is a record of what was paid, not a tax pay stub: no withholdings, and it
  * never carries bank details or tax IDs.
  */
@@ -15,16 +15,16 @@ import { sendPlainEmail } from './email'
 const STD_DAYS: Record<string, number> = { daily: 1, weekly: 5, biweekly: 10, monthly: 22 }
 
 const SALARY_LABEL: Record<string, string> = {
-  weekly:   'Salario semanal / Weekly salary',
-  biweekly: 'Salario quincenal / Biweekly salary',
-  monthly:  'Salario mensual / Monthly salary',
+  weekly:   'Weekly salary',
+  biweekly: 'Biweekly salary',
+  monthly:  'Monthly salary',
 }
 
 const METHOD_LABEL: Record<string, string> = {
-  check:   'Cheque / Check',
-  cash:    'Efectivo / Cash',
+  check:   'Check',
+  cash:    'Cash',
   zelle:   'Zelle',
-  ach:     'Depósito directo / Direct deposit',
+  ach:     'Direct deposit',
   venmo:   'Venmo',
   cashapp: 'CashApp',
   paypal:  'PayPal',
@@ -74,12 +74,12 @@ function wageLines(
   let computed: number | null = null
 
   if (rec.paymentType === 'per_job') {
-    const sizes: Record<string, string> = { '1BR': '1 hab. / 1BR', '2BR': '2 hab. / 2BR', '3BR': '3 hab. / 3BR', Extra: 'Extras' }
+    const sizes: Record<string, string> = { '1BR': '1BR services', '2BR': '2BR services', '3BR': '3BR services', Extra: 'Extras' }
     computed = 0
     for (const m of breakdown.matchAll(/(1BR|2BR|3BR|Extra)×(\d+)\(\$([\d.]+)\)/g)) {
       const n = Number(m[2]), price = Number(m[3])
       if (n <= 0) continue
-      lines.push({ label: `Servicios ${sizes[m[1]]} services`, detail: `${n} × $${fmt(price)}`, amount: money(n * price) })
+      lines.push({ label: sizes[m[1]], detail: `${n} × $${fmt(price)}`, amount: money(n * price) })
       computed += n * price
     }
     if (lines.length === 0) computed = null
@@ -88,7 +88,7 @@ function wageLines(
     const days  = rec.daysWorked ?? dates.length
     if (days > 0 && rate > 0) {
       const shown = dates.map(d => { const [, m, day] = d.split('-'); return `${m}/${day}` }).join(', ')
-      lines.push({ label: 'Días trabajados / Days worked', detail: `${days} × $${fmt(rate)}${shown ? ` (${shown})` : ''}`, amount: money(days * rate) })
+      lines.push({ label: 'Days worked', detail: `${days} × $${fmt(rate)}${shown ? ` (${shown})` : ''}`, amount: money(days * rate) })
       computed = days * rate
     }
   } else if (rate > 0) {
@@ -97,17 +97,17 @@ function wageLines(
     const days = rec.daysWorked ?? std
     computed   = days < std ? money(rate * days / std) : rate
     lines.push({
-      label:  SALARY_LABEL[freq] ?? 'Salario / Salary',
-      detail: days < std ? `${days} / ${std} días · days` : undefined,
+      label:  SALARY_LABEL[freq] ?? 'Salary',
+      detail: days < std ? `${days} of ${std} days` : undefined,
       amount: computed,
     })
   }
 
-  if (computed == null) return [{ label: 'Salario / Wages', amount: wage, detail: adminNote || undefined }]
+  if (computed == null) return [{ label: 'Wages', amount: wage, detail: adminNote || undefined }]
 
   const adjustment = money(wage - computed)
   if (Math.abs(adjustment) >= 0.01) {
-    lines.push({ label: 'Ajuste / Adjustment', detail: adminNote || undefined, amount: adjustment })
+    lines.push({ label: 'Adjustment', detail: adminNote || undefined, amount: adjustment })
   }
   return lines
 }
@@ -124,7 +124,7 @@ export async function voucherData(recordId: string): Promise<VoucherData | null>
   const wages = money(net - tips)
 
   const lines = wageLines(rec, rec.staff.scheduleType, wages)
-  if (tips > 0) lines.push({ label: 'Propinas / Tips', detail: 'Fondo de propinas / Tip fund', amount: tips })
+  if (tips > 0) lines.push({ label: 'Tips', detail: 'Tip fund share', amount: tips })
 
   // Year to date: every payment to this person dated in the same calendar
   // year up to this one.
@@ -202,46 +202,45 @@ function voucherHtml(v: VoucherData) {
       <div class="brand-info">320 Laketree Blvd, Spring Lake NC 28390<br/>(919) 322-9092</div>
     </div>
     <div class="title">
-      <div class="big">Comprobante de pago</div>
-      <div class="small">Pay voucher · #${v.payrollNumber}</div>
+      <div class="big">Pay Voucher</div>
+      <div class="small">#${v.payrollNumber}</div>
     </div>
   </div>
   <div class="divider"></div>
   <div class="grid">
     <div>
-      <div class="label">Empleado / Employee</div>
+      <div class="label">Employee</div>
       <div class="value name">${esc(v.staffName)}</div>
       ${v.employeeCode || v.jobTitle ? `<div class="detail">${esc([v.employeeCode, v.jobTitle].filter(Boolean).join(' · '))}</div>` : ''}
     </div>
     <div>
-      <div class="label">Período / Pay period</div>
+      <div class="label">Pay period</div>
       <div class="value">${usDate(v.periodFrom)} – ${usDate(v.periodTo)}</div>
     </div>
     <div>
-      <div class="label">Fecha de pago / Pay date</div>
+      <div class="label">Pay date</div>
       <div class="value">${usDate(v.payDate)}</div>
     </div>
     <div>
-      <div class="label">Método / Method</div>
+      <div class="label">Payment method</div>
       <div class="value">${esc(v.method)}</div>
     </div>
   </div>
   <div class="divider"></div>
   <table>
-    <thead><tr><th>Concepto / Description</th><th class="num">Monto / Amount</th></tr></thead>
+    <thead><tr><th>Description</th><th class="num">Amount</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>
-  <div class="total"><span>Total pagado / Total paid</span><span class="amt">$${fmt(v.net)}</span></div>
+  <div class="total"><span>Total paid</span><span class="amt">$${fmt(v.net)}</span></div>
   <div class="ytd">
-    <div class="label">Acumulado ${v.ytd.year} / Year to date</div>
-    <div class="ytd-row"><span>Salario / Wages</span><span>$${fmt(v.ytd.wages)}</span></div>
-    <div class="ytd-row"><span>Propinas / Tips</span><span>$${fmt(v.ytd.tips)}</span></div>
+    <div class="label">Year to date ${v.ytd.year}</div>
+    <div class="ytd-row"><span>Wages</span><span>$${fmt(v.ytd.wages)}</span></div>
+    <div class="ytd-row"><span>Tips</span><span>$${fmt(v.ytd.tips)}</span></div>
     <div class="ytd-row" style="font-weight:700;color:#111827"><span>Total</span><span>$${fmt(v.ytd.net)}</span></div>
   </div>
   <div class="note">
-    Este comprobante resume el pago registrado; no incluye retenciones de impuestos.<br/>
     This voucher summarizes the payment recorded; it does not show tax withholdings.<br/>
-    ¿Preguntas? / Questions? (919) 322-9092
+    Questions? Call (919) 322-9092
   </div>
 </div>
 </body>
@@ -273,11 +272,8 @@ export function voucherEmail(v: VoucherData) {
   const first  = esc(v.staffName.split(/\s+/)[0])
   const period = `${usDate(v.periodFrom)} – ${usDate(v.periodTo)}`
   return {
-    subject: `Comprobante de pago / Pay voucher · ${period}`,
+    subject: `Pay voucher · ${period}`,
     html: `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1a1a2e;line-height:1.6">
-        <p>Hola ${first},</p>
-        <p>Adjunto encontrarás el comprobante de tu pago del período ${period}: <strong>$${fmt(v.net)}</strong>.</p>
-        <hr style="border:none;border-top:1px solid #e5e7eb;margin:16px 0"/>
         <p>Hi ${first},</p>
         <p>Attached is the voucher for your pay for ${period}: <strong>$${fmt(v.net)}</strong>.</p>
         <p style="color:#6b7280;font-size:12px">Joyful Cleaning Services Corp. · (919) 322-9092</p>
