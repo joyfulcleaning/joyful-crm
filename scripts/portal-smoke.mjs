@@ -146,13 +146,19 @@ async function main() {
 
   // 2 ── portal pages without a session
   console.log('\n# Portal pages without a session')
+  // In production the CRM's domain sends /portal/* to the portal subdomain
+  // (308, PORTAL_PUBLIC_URL); elsewhere the portal lives at /portal.
+  const movesToSubdomain = (res, rest) =>
+    res.status === 308 && PORTAL_BASE !== BASE && res.headers.get('location') === PORTAL_BASE.replace(/\/+$/, '') + rest
   for (const p of ['/portal', '/portal/home', '/portal/properties', '/portal/account']) {
     const res = await hit(BASE + p)
-    check(locationPath(res, BASE)?.pathname === '/portal/login', `${p} → /portal/login`, `got ${res.status} ${res.headers.get('location') ?? ''}`)
+    const rest = p.slice('/portal'.length) || '/'
+    check(locationPath(res, BASE)?.pathname === '/portal/login' || movesToSubdomain(res, rest),
+      `${p} → /portal/login (or the portal subdomain in production)`, `got ${res.status} ${res.headers.get('location') ?? ''}`)
   }
   {
     const res = await hit(BASE + '/portal/login')
-    check(res.status === 200, '/portal/login renders', `got ${res.status}`)
+    check(res.status === 200 || movesToSubdomain(res, '/login'), '/portal/login renders (or moves to the subdomain)', `got ${res.status}`)
     const me = await hit(BASE + '/api/portal/me')
     check(me.status === 401, '/api/portal/me → 401 without a session', `got ${me.status}`)
   }
