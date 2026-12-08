@@ -618,3 +618,7 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .dr.can .tx b,.jp .dr.can .dr-t{text-decoration:line-through;color:var(--mute)}
 .jp .dr.can .dr-t{background:var(--surface)}
 
+/* Change request: the reason is required */
+.jp .lbl em.req{color:var(--red)}
+.jp .fld .hint{display:block;font-size:12.5px;color:var(--mute);margin-top:5px}
+.jp .cm-need{font-size:12.5px;font-weight:600;color:var(--mute);margin-right:auto}

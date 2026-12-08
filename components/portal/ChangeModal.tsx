@@ -32,14 +32,19 @@ export default function ChangeModal({ r, today, initial, busy, close, send }: {
           </div>
         )}
         <div className="fld">
-          <label className="lbl" htmlFor="cm-r">Reason</label>
-          <textarea id="cm-r" className="inp" rows={2} value={reason} maxLength={1000} onChange={e => setReason(e.target.value)} placeholder="e.g. Resident extended their move-out" />
+          <label className="lbl" htmlFor="cm-r">
+            {kind === 'cancel' ? 'Reason for cancelling' : 'Reason for rescheduling'} <em className="req">(required)</em>
+          </label>
+          <textarea id="cm-r" className="inp" rows={2} value={reason} maxLength={1000} required aria-required="true" aria-describedby="cm-rh"
+            onChange={e => setReason(e.target.value)} placeholder="e.g. Resident extended their move-out" />
+          <small id="cm-rh" className="hint">Tell Joyful why, so they can review it.</small>
         </div>
         <div className="fee f25" style={{ background: 'var(--lav)', color: 'var(--ink)' }}>
           <b>Joyful reviews every change</b>
           The service stays on the calendar until Joyful approves it. You’ll get an email either way.
         </div>
-        <div className="bt" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <div className="bt" style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+          {!reason.trim() && <span className="cm-need" role="status">Add a reason to send the request</span>}
           <button className="btn btn-g" onClick={close}>Keep as is</button>
           <button className="btn btn-p" disabled={busy || !reason.trim() || (kind === 'reschedule' && !date)} onClick={() => send({ kind, newDate: date, reason })}>
             Send to Joyful
