@@ -4,31 +4,54 @@ import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
 
-// Turns Client Portal photo access on or off for one property. Admin only.
+// Client Portal settings of one property: completion photos and the
+// day-before reminder emails to its portal users. Admin only.
+
+async function admin(request: Request) {
+  const authUser = await getAuthUser(request)
+  if (!authUser) return { response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
+  if (authUser.role !== 'admin') return { response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) }
+  return { authUser }
+}
+
+const SELECT = { id: true, name: true, portalPhotoAccess: true, portalReminders: true } as const
+
+export async function GET(request: Request, context: { params: Promise<{ clientId: string }> }) {
+  try {
+    const a = await admin(request)
+    if (a.response) return a.response
+    const { clientId } = await context.params
+    const client = await prisma.client.findUnique({ where: { id: clientId }, select: SELECT })
+    if (!client) return NextResponse.json({ error: 'Client not found' }, { status: 404 })
+    return NextResponse.json(client)
+  } catch (error) {
+    console.error('[GET /api/portal-access/:clientId]', error)
+    return NextResponse.json({ error: 'Could not load portal settings.' }, { status: 500 })
+  }
+}
+
+// { photoAccess?: boolean, reminders?: boolean }
 export async function PATCH(request: Request, context: { params: Promise<{ clientId: string }> }) {
   try {
-    const authUser = await getAuthUser(request)
-    if (!authUser) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (authUser.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-
+    const a = await admin(request)
+    if (a.response) return a.response
     const { clientId } = await context.params
     const body = await request.json().catch(() => null)
-    if (typeof body?.photoAccess !== 'boolean') {
-      return NextResponse.json({ error: 'photoAccess must be true or false' }, { status: 400 })
+    const data: { portalPhotoAccess?: boolean; portalReminders?: boolean } = {}
+    if (typeof body?.photoAccess === 'boolean') data.portalPhotoAccess = body.photoAccess
+    if (typeof body?.reminders === 'boolean') data.portalReminders = body.reminders
+    if (Object.keys(data).length === 0) {
+      return NextResponse.json({ error: 'photoAccess or reminders must be true or false' }, { status: 400 })
     }
 
     const exists = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } })
     if (!exists) return NextResponse.json({ error: 'Client not found' }, { status: 404 })
 
-    const client = await prisma.client.update({
-      where: { id: clientId },
-      data: { portalPhotoAccess: body.photoAccess },
-      select: { id: true, name: true, portalPhotoAccess: true },
-    })
-    logAudit(authUser, 'update', 'client', client.id, { name: client.name, portalPhotoAccess: client.portalPhotoAccess })
+    const client = await prisma.client.update({ where: { id: clientId }, data, select: SELECT })
+    logAudit(a.authUser, 'update', 'client', client.id, { name: client.name, ...data })
     return NextResponse.json(client)
   } catch (error) {
     console.error('[PATCH /api/portal-access/:clientId]', error)
-    return NextResponse.json({ error: 'Could not update photo access.' }, { status: 500 })
+    return NextResponse.json({ error: 'Could not update portal settings.' }, { status: 500 })
   }
 }

@@ -5,15 +5,19 @@ import { usePathname } from 'next/navigation'
 import Icon, { PortalIconName } from './Icon'
 import { usePortalBase } from './PortalBase'
 import SignOutButton from './SignOutButton'
+import NotificationBell from './NotificationBell'
 import { JOYFUL_PHONE_DISPLAY } from '@/lib/portal/constants'
 
-// Calendar and Invoices join in Sprint 3.
 const NAV: { path: string; label: string; icon: PortalIconName }[] = [
   { path: '/home', label: 'Home', icon: 'home' },
+  { path: '/calendar', label: 'Calendar', icon: 'cal' },
   { path: '/requests', label: 'Requests', icon: 'list' },
   { path: '/properties', label: 'Properties', icon: 'bldg' },
+  { path: '/invoices', label: 'Invoices', icon: 'doc' },
   { path: '/account', label: 'Account', icon: 'user' },
 ]
+// Bottom bar on phones: Home, Calendar, [+], Requests, Account.
+const MOBILE = ['/home', '/calendar', '/requests', '/account']
 
 export default function PortalShell({
   userName,
@@ -30,12 +34,16 @@ export default function PortalShell({
   const base = usePortalBase()
   const full = usePathname() || ''
   const path = base && full.startsWith(base) ? full.slice(base.length) || '/' : full
-  const active = NAV.find(n => path === n.path || path.startsWith(n.path + '/'))
+  const active = NAV.find(n => path === n.path || path.startsWith(n.path + '/')) ?? (/^\/services\//.test(path) ? NAV[2] : undefined)
   const isPropertyDetail = /^\/properties\/[^/]+/.test(path)
   const isRequestDetail = /^\/requests\/[^/]+/.test(path)
+  const isServiceDetail = /^\/services\/[^/]+/.test(path)
   const isNew = path === '/new'
-  const title = isNew ? 'Request a Unit Turn' : isPropertyDetail ? 'Property' : isRequestDetail ? 'Request' : active?.label ?? 'Client Portal'
-  const back = isPropertyDetail ? { href: '/properties', label: 'Properties' } : isRequestDetail ? { href: '/requests', label: 'Requests' } : null
+  const title = isNew ? 'Request a Unit Turn' : isPropertyDetail ? 'Property' : isRequestDetail ? 'Request' : isServiceDetail ? 'Service' : active?.label ?? 'Client Portal'
+  const back = isPropertyDetail ? { href: '/properties', label: 'Properties' }
+    : isRequestDetail || isServiceDetail ? { href: '/requests', label: 'Requests' }
+    : null
+  const mobileNav = NAV.filter(n => MOBILE.includes(n.path))
 
   return (
     <div className="app">
@@ -70,18 +78,19 @@ export default function PortalShell({
               <Icon n="plus" />Request a Unit Turn
             </Link>
           )}
+          <NotificationBell />
           <span className="av" aria-hidden="true">{(userName.trim()[0] || '?').toUpperCase()}</span>
         </header>
         <main className="pg">{children}</main>
       </div>
       <nav className="mnav" aria-label="Portal">
-        {NAV.slice(0, 2).map(n => (
+        {mobileNav.slice(0, 2).map(n => (
           <Link key={n.path} href={base + n.path} className={active?.path === n.path ? 'on' : ''}>
             <Icon n={n.icon} />{n.label}
           </Link>
         ))}
         <Link className="plus" aria-label="Request a Unit Turn" href={base + '/new'}><Icon n="plus" /></Link>
-        {NAV.slice(2).map(n => (
+        {mobileNav.slice(2).map(n => (
           <Link key={n.path} href={base + n.path} className={active?.path === n.path ? 'on' : ''}>
             <Icon n={n.icon} />{n.label}
           </Link>

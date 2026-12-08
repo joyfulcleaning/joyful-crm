@@ -8,13 +8,16 @@ import { formatYmd } from '@/lib/portal/dates'
 import { inTab, REQUEST_TABS, type RequestTab } from '@/lib/portal/request-status'
 import type { PortalRequestSummary } from '@/lib/portal/requests'
 
+// Portal requests plus services Joyful scheduled in the CRM (those carry href).
+type Item = PortalRequestSummary & { href?: string }
+
 export default function RequestsList({
   requests,
   properties,
   initialProperty,
   initialTab,
 }: {
-  requests: PortalRequestSummary[]
+  requests: Item[]
   properties: { id: string; name: string }[]
   initialProperty: string | null
   initialTab: string | null
@@ -36,7 +39,7 @@ export default function RequestsList({
       <div className="card">
         <div className="empty">
           <b>No requests yet</b>
-          When you request a unit turn it shows up here, with every update from Joyful.
+          Your unit turn requests and the services Joyful schedules for your properties show up here.
         </div>
         <div style={{ textAlign: 'center', marginTop: 8 }}>
           <Link className="btn btn-p" href={`${base}/new`}><Icon n="plus" />Request a Unit Turn</Link>
@@ -77,7 +80,7 @@ export default function RequestsList({
         <div className="lr h"><span>ID</span><span>Service</span><span className="c-prop">Property · unit</span><span className="c-date">Date</span><span>Status</span><span></span></div>
         {rows.length === 0 && <div className="empty"><b>No requests here</b>Try another filter.</div>}
         {rows.map(r => (
-          <Link key={r.id} className="lr" href={`${base}/requests/${r.id}`}>
+          <Link key={r.id} className="lr" href={r.href ? base + r.href : `${base}/requests/${r.id}`}>
             <span className="id">{r.reference}</span>
             <span><b>{r.serviceType}</b><small className="m-only">{r.propertyName} · {r.unit} · {formatYmd(r.date, { month: 'short', day: 'numeric' })}</small></span>
             <span className="c-prop"><b style={{ fontWeight: 600 }}>{r.propertyName}</b><small>Unit {r.unit}</small></span>

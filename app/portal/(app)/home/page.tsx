@@ -6,6 +6,7 @@ import { getPortalBase } from '@/lib/portal/base'
 import { loadPortalProperties, propertyAddressLine } from '@/lib/portal/properties'
 import { listPortalRequests, type PortalRequestSummary } from '@/lib/portal/requests'
 import { loadOverdueInvoices, money, type OverdueInvoice } from '@/lib/portal/invoices'
+import { listPortalServices, type PortalServiceView } from '@/lib/portal/services'
 import { addDaysYmd, formatYmd, todayYmd } from '@/lib/portal/dates'
 import { firstName, greeting, longToday } from '@/lib/portal/format'
 import Icon from '@/components/portal/Icon'
@@ -18,18 +19,18 @@ export default async function PortalHome() {
   if (!user) redirect(`${base}/login`)
 
   // Each card loads on its own so one failing never blanks the page.
-  const [properties, requests, overdue] = await Promise.all([
+  const today = todayYmd()
+  const weekEnd = addDaysYmd(today, 7)
+  const [properties, requests, overdue, week] = await Promise.all([
     loadPortalProperties(user),
     listPortalRequests(user).catch((err): PortalRequestSummary[] => { console.error('[portal home] requests', err); return [] }),
     loadOverdueInvoices(user).catch((err): OverdueInvoice[] => { console.error('[portal home] invoices', err); return [] }),
+    // Every service of the properties — portal-requested or scheduled in the CRM.
+    listPortalServices(user, { from: today, to: weekEnd }).catch((err): PortalServiceView[] => { console.error('[portal home] services', err); return [] }),
   ])
 
-  const today = todayYmd()
-  const weekEnd = addDaysYmd(today, 7)
   const needs = requests.filter(r => r.status === 'info' || r.status === 'proposed')
-  const upcoming = requests
-    .filter(r => (r.status === 'scheduled' || r.status === 'progress') && r.date >= today && r.date <= weekEnd)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
+  const upcoming = week.filter(s => s.status === 'scheduled' || s.status === 'progress')
   const pending = requests.filter(r => r.status === 'submitted' || r.status === 'review')
   const overdueTotal = overdue.reduce((t, v) => t + v.amount, 0)
 
@@ -66,12 +67,12 @@ export default async function PortalHome() {
             ))}
           </section>
           <section className="card">
-            <div className="ch"><h3>Next 7 days</h3><Link className="lnk" href={`${base}/requests?tab=upcoming`} style={{ textDecoration: 'none' }}>All upcoming</Link></div>
+            <div className="ch"><h3>Next 7 days</h3><Link className="lnk" href={`${base}/calendar`} style={{ textDecoration: 'none' }}>Open calendar</Link></div>
             {upcoming.length === 0 && <div className="empty"><b>Nothing scheduled</b>Confirmed services for the coming week show up here.</div>}
             {upcoming.map(r => (
-              <Link className="row" key={r.id} href={`${base}/requests/${r.id}`}>
+              <Link className="row" key={r.id} href={r.request ? `${base}/requests/${r.request.id}` : `${base}/services/${r.id}`}>
                 <span className="dt"><b>{Number(r.date.slice(8, 10))}</b><span>{formatYmd(r.date, { weekday: 'short' })}</span></span>
-                <span className="tx"><b>{r.serviceType}</b><span>{r.propertyName} · {r.unit}{r.time ? ` · ${r.time}` : ''}</span></span>
+                <span className="tx"><b>{r.serviceType}</b><span>{[r.propertyName, r.unit, r.time].filter(Boolean).join(' · ')}</span></span>
                 <span className={'chip ' + r.statusCls}><i></i>{r.statusLabel}</span>
               </Link>
             ))}
@@ -86,12 +87,12 @@ export default async function PortalHome() {
               <>
                 <div className="od-total"><span>Total past due</span><b>{money(overdueTotal)}</b></div>
                 {overdue.map(v => (
-                  <div className="row" key={v.id}>
+                  <Link className="row" key={v.id} href={`${base}/invoices`}>
                     <span className="tx"><b>{v.invoiceNumber} · {money(v.amount)}</b><span>{v.propertyName} · due {formatYmd(v.dueDate, { month: 'short', day: 'numeric' })}</span></span>
                     <span className="chip st-can"><i></i>{v.daysLate} day{v.daysLate === 1 ? '' : 's'} late</span>
-                  </div>
+                  </Link>
                 ))}
-                <p style={{ fontSize: 13, marginTop: 10 }}>Questions about an invoice? Call Joyful at (919) 322-9092.</p>
+                <Link className="lnk" href={`${base}/invoices`} style={{ display: 'inline-block', marginTop: 10, textDecoration: 'none' }}>View all invoices</Link>
               </>
             )}
           </section>

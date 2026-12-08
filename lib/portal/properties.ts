@@ -13,6 +13,7 @@ export const PORTAL_PROPERTY_SELECT = {
   zip: true,
   propertyCode: true,
   portalPhotoAccess: true,
+  portalReminders: true,
 } as const
 
 export type PortalProperty = {
@@ -24,12 +25,14 @@ export type PortalProperty = {
   zip: string | null
   propertyCode: string | null
   photoAccess: boolean
+  // Day-before reminder emails turned on by Joyful.
+  reminders: boolean
   isPrimary: boolean
 }
 
 type Row = {
   id: string; name: string; address: string | null; city: string | null; state: string | null
-  zip: string | null; propertyCode: string | null; portalPhotoAccess: boolean
+  zip: string | null; propertyCode: string | null; portalPhotoAccess: boolean; portalReminders?: boolean
 }
 
 function toPortalProperty(row: Row, user: PortalPrincipal): PortalProperty {
@@ -42,6 +45,7 @@ function toPortalProperty(row: Row, user: PortalPrincipal): PortalProperty {
     zip: row.zip,
     propertyCode: row.propertyCode,
     photoAccess: row.portalPhotoAccess,
+    reminders: !!row.portalReminders,
     isPrimary: user.clients.some(c => c.clientId === row.id && c.isPrimary),
   }
 }

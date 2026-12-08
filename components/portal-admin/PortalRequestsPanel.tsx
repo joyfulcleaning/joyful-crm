@@ -5,6 +5,7 @@ import { Eye, Image as ImageIcon, RefreshCw, X } from 'lucide-react'
 import { useSyncPoll } from '@/lib/useSyncPoll'
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
+import { PortalRatings, PortalServiceChanges } from './PortalChangesAndRatings'
 
 // Requests → Client Portal tab (admin). Unit turn requests clients send from
 // the portal, and their reschedule / cancellation requests on confirmed
@@ -121,6 +122,7 @@ export default function PortalRequestsPanel() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'joyful' | 'client' | 'approved' | 'closed'>('joyful')
+  const [view, setView] = useState<'requests' | 'changes' | 'ratings'>('requests')
 
   async function load() {
     try {
@@ -155,8 +157,22 @@ export default function PortalRequestsPanel() {
       : filter === 'approved' ? r.status === 'approved'
       : r.status === 'rejected')
 
+  const viewSwitch = (
+    <div className="flex gap-1.5 flex-wrap">
+      {([['requests', s.viewRequests], ['changes', s.viewChanges], ['ratings', s.viewRatings]] as const).map(([k, label]) => (
+        <button key={k} onClick={() => setView(k)} className="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all"
+          style={{ borderColor: view === k ? '#4A3FB0' : '#2a2f3d', background: view === k ? 'rgba(74,63,176,0.15)' : 'transparent', color: view === k ? '#7B72D8' : '#6b7280' }}>
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+  if (view === 'changes') return <div className="space-y-4">{viewSwitch}<PortalServiceChanges onChanged={load} /></div>
+  if (view === 'ratings') return <div className="space-y-4">{viewSwitch}<PortalRatings /></div>
+
   return (
     <div className="space-y-4">
+      {viewSwitch}
       {loadError && <ErrorBanner message={loadError} onRetry={load} />}
       <p className="text-xs text-[#6b7280]">{s.subtitle}</p>
 

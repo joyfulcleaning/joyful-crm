@@ -13,6 +13,7 @@ import {
   reference, type PortalStatusKey,
 } from './request-status'
 import { clientActor, recordEvent } from './events'
+import { getPortalService, type PortalServiceView } from './services'
 
 // ─── Client Portal requests: create, list, read ───────────────────────────────
 
@@ -284,6 +285,8 @@ export type PortalRequestDetail = PortalRequestSummary & {
   history: { at: string; text: string; by: string }[]
   messages: { by: 'You' | 'Joyful' | string; mine: boolean; at: string; text: string }[]
   photoCount: number
+  // The service created on approval (photos, rating, change requests).
+  service: PortalServiceView | null
 }
 
 type EventRow = { kind: string; actor: string; actorName: string; portalUserId: string | null; message: string | null; data: Prisma.JsonValue; createdAt: Date }
@@ -338,6 +341,7 @@ export async function getPortalRequest(user: PortalPrincipal, id: string): Promi
     select: { id: true, number: true, unit: true },
     orderBy: { number: 'asc' },
   })
+  const svc = row.serviceId ? await getPortalService(user, row.serviceId) : null
   const active = isActivePortalStatus(summary.status)
   const serviceYmd = row.service && row.service.status !== 'cancelled' ? dateToYmd(row.service.serviceDate) : null
 
@@ -371,6 +375,7 @@ export async function getPortalRequest(user: PortalPrincipal, id: string): Promi
           return { by, mine: by === 'You', at: formatStamp(e.createdAt), text: e.message! }
         }),
       photoCount: row._count.photos,
+      service: svc && svc.status === 200 ? svc.service : null,
     },
   }
 }

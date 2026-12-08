@@ -92,18 +92,30 @@ export async function declineDate(user: PortalPrincipal, id: string, body: Recor
 // decided later).
 export async function requestChange(user: PortalPrincipal, id: string, body: Record<string, unknown>) {
   const r = await loadOwn(user, id)
+  if (!r.serviceId) throw conflict(r)
+  await requestServiceChange(user, r.serviceId, body)
+}
+
+// Same, for any service of the user's properties — including the ones Joyful
+// scheduled straight in the CRM (no portal request behind them).
+export async function requestServiceChange(user: PortalPrincipal, serviceId: string, body: Record<string, unknown>) {
   const kind = body.kind === 'cancel' ? 'cancel' : body.kind === 'reschedule' ? 'reschedule' : null
   if (!kind) throw new PortalActionError(400, 'Choose reschedule or cancel.')
   const reason = text(body.reason, 'Reason', 1000, true)!
-  if (!r.serviceId) throw conflict(r)
   const service = await prisma.service.findUnique({
-    where: { id: r.serviceId },
-    select: { id: true, status: true, invoicedAt: true, serviceDate: true },
+    where: { id: serviceId },
+    select: {
+      id: true, serviceNumber: true, clientId: true, status: true, invoicedAt: true, serviceDate: true, type: true, unit: true,
+      client: { select: { name: true } },
+      portalRequest: { select: { id: true, number: true } },
+    },
   })
-  const pending = await prisma.portalChangeRequest.count({ where: { serviceId: r.serviceId, status: 'pending' } })
+  if (!service) throw new PortalActionError(404, 'Service not found.')
+  if (!canAccessClient(user, service.clientId)) throw new PortalActionError(403, 'You do not have access to this service.')
+  const pending = await prisma.portalChangeRequest.count({ where: { serviceId, status: 'pending' } })
   const today = todayYmd()
-  const serviceYmd = service ? dateToYmd(service.serviceDate) : null
-  if (!service || !canRequestChange(portalStatusOf(r, service), serviceYmd, today, pending > 0)) {
+  const serviceYmd = dateToYmd(service.serviceDate)
+  if (!canRequestChange(portalStatusOf({ status: 'approved' }, service), serviceYmd, today, pending > 0)) {
     throw new PortalActionError(409, pending > 0
       ? 'A change is already waiting for Joyful on this service.'
       : 'This service can no longer be changed from the portal — call Joyful at (919) 322-9092.')
@@ -116,18 +128,19 @@ export async function requestChange(user: PortalPrincipal, id: string, body: Rec
     if (problem) throw new PortalActionError(400, problem)
     if (newDate === serviceYmd) throw new PortalActionError(400, 'Choose a date different from the current one.')
   }
+  const requestId = service.portalRequest?.id ?? null
   try {
     await prisma.$transaction(async tx => {
       const change = await tx.portalChangeRequest.create({
         data: {
-          serviceId: service.id, clientId: r.clientId, requestId: r.id, portalUserId: user.id,
+          serviceId: service.id, clientId: service.clientId, requestId, portalUserId: user.id,
           requesterName: user.name, requesterEmail: user.email,
           kind, newDate: newDate ? ymdToDate(newDate) : null, reason,
         },
       })
       await recordEvent(tx, {
-        requestId: r.id, changeRequestId: change.id, who: clientActor(user), kind: 'change_requested',
-        message: reason, data: { kind, date: newDate },
+        requestId, changeRequestId: change.id, who: clientActor(user), kind: 'change_requested',
+        message: reason, data: { kind, date: newDate, serviceId: service.id },
       })
     })
   } catch (err) {
@@ -137,5 +150,14 @@ export async function requestChange(user: PortalPrincipal, id: string, body: Rec
     }
     throw err
   }
-  await tellJoyful(r, user, kind === 'cancel' ? 'asked to cancel a confirmed service' : `asked to reschedule to ${formatYmd(newDate!)}`, reason)
+  const ref = service.portalRequest ? reference(service.portalRequest.number) : `#${service.serviceNumber}`
+  const title = kind === 'cancel' ? 'asked to cancel a confirmed service' : `asked to reschedule to ${formatYmd(newDate!)}`
+  const mail = joyfulClientActionEmail({
+    title,
+    request: { reference: ref, serviceType: service.type, unit: service.unit ?? '—', propertyName: service.client.name, requestedDate: serviceYmd },
+    requester: user.name,
+    detail: reason,
+    link: crmLink(),
+  })
+  await notifyJoyful({ ...mail, pushTitle: `Client Portal: ${title}`, pushBody: `${ref} · ${service.client.name} · Unit ${service.unit ?? '—'}`, requestId: requestId ?? undefined })
 }

@@ -389,7 +389,7 @@ export async function resolveChangeRequest(changeId: string, body: Record<string
   const mail = changeResolvedEmail({
     name: change.requesterName, reference: ref, serviceType: svc.type, unit: svc.unit ?? '—', propertyName: change.client.name,
     kind: change.kind === 'cancel' ? 'cancel' : 'reschedule', approved: approve, date: newDate, time: newTime, note,
-    link: change.request ? requestLink(linkBase, change.request.id) : `${linkBase}/home`,
+    link: change.request ? requestLink(linkBase, change.request.id) : `${linkBase}/services/${svc.id}`,
   })
   await sendLoggedEmail({
     requestId: change.requestId, changeRequestId: change.id, to: change.requesterEmail,

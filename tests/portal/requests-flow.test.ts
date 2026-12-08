@@ -90,7 +90,12 @@ function makeDb() {
         t.services.push(s)
         return s
       },
-      findUnique: async ({ where }: any) => t.services.find(s => s.id === where.id) ?? null,
+      findUnique: async ({ where }: any) => {
+        const s = t.services.find(x => x.id === where.id)
+        if (!s) return null
+        const req = t.requests.find(r => r.serviceId === s.id)
+        return { ...s, client: t.clients.get(s.clientId), portalRequest: req ? { id: req.id, number: req.number } : null }
+      },
     },
     serviceStaff: { createMany: async ({ data }: any) => { t.serviceStaff.push(...data); return { count: data.length } } },
     serviceNote: { create: async ({ data }: any) => { t.notes.push(data); return data } },

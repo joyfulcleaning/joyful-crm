@@ -160,3 +160,16 @@ export function joyfulClientActionEmail(args: { title: string; request: RequestS
     ),
   }
 }
+
+export function reminderEmail(args: { name: string; serviceType: string; unit: string | null; propertyName: string; when: string; link: string }): Mail {
+  return {
+    subject: `Reminder: ${args.serviceType}${args.unit ? `, unit ${args.unit}` : ''} — tomorrow`,
+    html: layout('See you tomorrow', `
+      ${hi(args.name)}
+      <p style="margin:0 0 14px;">A reminder that Joyful is scheduled for:</p>
+      <p style="margin:0 0 14px;font-size:16px;"><b>${esc(args.serviceType)}</b>${args.unit ? ` · Unit ${esc(args.unit)}` : ''} · ${esc(args.propertyName)}<br/>
+      <b>${esc(args.when)}</b></p>
+      <p style="margin:0 0 14px;">Please make sure we can get into the unit. Need to change it? Call us at (919) 322-9092.</p>
+      ${button(args.link, 'View in the portal')}`),
+  }
+}

@@ -568,3 +568,10 @@
 .jp .thumbs.sm img{width:40px;height:40px;border-radius:10px}
 .jp .lr .m-only{display:none}
 @media (max-width:860px){.jp .lr .m-only{display:block}}
+/* Sprint 3: bell items are links */
+.jp .np .np-i{display:flex;gap:12px;width:100%;text-align:left;padding:10px;border-radius:14px;text-decoration:none;color:inherit}
+.jp .np .np-i:hover{background:var(--lav);color:inherit}
+.jp .np .np-i.unread{background:var(--surface)}
+.jp .np .np-i span span{display:block;font-size:12.5px;color:var(--mute)}
+.jp .np{max-height:70vh;overflow:auto}
+.jp .gal .ph-tag{position:absolute;left:8px;bottom:8px;background:rgba(20,14,48,.72);color:#fff;font-size:11px;font-weight:700;border-radius:999px;padding:2px 8px}

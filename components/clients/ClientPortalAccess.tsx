@@ -225,6 +225,8 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
         onCancel={() => setResetTarget(null)}
         danger={false}
       />
+      <PortalSettings clientId={clientId} />
+
       <ConfirmModal
         open={!!removeTarget}
         title={P.removeTitle}
@@ -234,6 +236,67 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
         onCancel={() => setRemoveTarget(null)}
         danger
       />
+    </div>
+  )
+}
+
+// Per-property switches: completion photos and the day-before reminder emails.
+function PortalSettings({ clientId }: { clientId: string }) {
+  const { t } = useI18n()
+  const P = t.portalAdmin
+  const [settings, setSettings] = useState<{ portalPhotoAccess: boolean; portalReminders: boolean } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    fetchJsonOrThrow(`/api/portal-access/${clientId}`)
+      .then(data => setSettings({ portalPhotoAccess: !!data.portalPhotoAccess, portalReminders: !!data.portalReminders }))
+      .catch(err => setError(errMsg(err)))
+  }, [clientId])
+
+  async function toggle(key: 'photoAccess' | 'reminders') {
+    if (!settings) return
+    const field = key === 'photoAccess' ? 'portalPhotoAccess' : 'portalReminders'
+    setBusy(true); setError(null)
+    try {
+      const data = await fetchJsonOrThrow(`/api/portal-access/${clientId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [key]: !settings[field] }),
+      })
+      setSettings({ portalPhotoAccess: !!data.portalPhotoAccess, portalReminders: !!data.portalReminders })
+    } catch (err) {
+      setError(errMsg(err) || P.settingSaveError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!settings) return error ? <div className="text-xs text-[var(--danger)] mt-3">{error}</div> : null
+  return (
+    <div className="grid gap-2 sm:grid-cols-2 mt-3">
+      {([
+        ['photoAccess', settings.portalPhotoAccess, P.settingPhotos, P.settingPhotosHint],
+        ['reminders', settings.portalReminders, P.settingReminders, P.settingRemindersHint],
+      ] as const).map(([key, on, label, hint]) => (
+        <div key={key} className="flex items-center gap-3 px-3 py-2 rounded-xl bg-[var(--surface2)] border border-[var(--border)]">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-[var(--text)]">{label}</div>
+            <div className="text-[11px] text-[var(--muted)]">{hint}</div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={on}
+            aria-label={label}
+            disabled={busy}
+            onClick={() => toggle(key)}
+            className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-[var(--accent)]' : 'bg-[var(--border2)]'}`}>
+            <span className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${on ? 'translate-x-4' : ''}`} />
+          </button>
+        </div>
+      ))}
+      {error && <div className="text-xs text-[var(--danger)] sm:col-span-2">{error}</div>}
     </div>
   )
 }

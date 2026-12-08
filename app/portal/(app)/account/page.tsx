@@ -6,6 +6,8 @@ import { loadPortalProperties } from '@/lib/portal/properties'
 import ChangePasswordForm from '@/components/portal/ChangePasswordForm'
 import SignOutButton from '@/components/portal/SignOutButton'
 import { JOYFUL_PHONE_DISPLAY } from '@/lib/portal/constants'
+import { prisma } from '@/lib/prisma'
+import EmailPreference from '@/components/portal/EmailPreference'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Account' }
@@ -13,7 +15,10 @@ export const metadata: Metadata = { title: 'Account' }
 export default async function PortalAccount() {
   const [user, base] = await Promise.all([getPortalUserFromCookies(), getPortalBase()])
   if (!user) redirect(`${base}/login`)
-  const properties = await loadPortalProperties(user)
+  const [properties, prefs] = await Promise.all([
+    loadPortalProperties(user),
+    prisma.portalUser.findUnique({ where: { id: user.id }, select: { notifyEmail: true } }),
+  ])
 
   return (
     <div className="g2">
@@ -34,15 +39,23 @@ export default async function PortalAccount() {
         </div>
       </section>
       <section className="card">
-        <div className="ch"><h3>Your properties</h3></div>
+        <div className="ch"><h3>Notifications</h3></div>
+        <EmailPreference initial={prefs?.notifyEmail ?? true} />
+        <p className="nf-sm" style={{ marginTop: 10 }}>Updates also appear under the bell at the top of the portal.</p>
+        <div className="ch" style={{ marginTop: 22 }}><h3>Your properties</h3></div>
         {properties.map(p => (
           <div className="set" key={p.id}>
             <div style={{ flex: 1 }}>
               <b>{p.name}</b>
-              <span>{p.isPrimary ? 'Primary property · ' : ''}Photos {p.photoAccess ? 'enabled' : 'not enabled yet'}</span>
+              <span>
+                {p.isPrimary ? 'Primary property · ' : ''}
+                Service photos {p.photoAccess ? 'enabled' : 'not enabled yet'} ·
+                Day-before reminders {p.reminders ? 'on' : 'off'}
+              </span>
             </div>
           </div>
         ))}
+        {properties.length > 0 && <p className="nf-sm" style={{ marginTop: 10 }}>Photos and reminders are turned on by Joyful for each property.</p>}
         {properties.length === 0 && <div className="empty"><b>No properties yet</b>Contact Joyful to get access.</div>}
       </section>
     </div>

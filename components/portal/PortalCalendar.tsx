@@ -1,0 +1,189 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useState } from 'react'
+import Icon from './Icon'
+import { usePortalBase } from './PortalBase'
+import type { PortalStatusKey } from '@/lib/portal/request-status'
+
+export type CalEvent = {
+  id: string
+  href: string
+  date: string
+  time: string
+  unit: string
+  serviceType: string
+  propertyId: string
+  propertyName: string
+  status: PortalStatusKey
+  statusLabel: string
+  statusCls: string
+  // A request Joyful hasn't confirmed yet (dashed on the calendar).
+  unconfirmed: boolean
+}
+
+// Colours from the approved prototype (portal-data.js → PT_STATUS).
+const COLORS: Record<PortalStatusKey, { color: string; bg: string }> = {
+  submitted: { color: '#5A49C0', bg: '#ECE9FB' },
+  review: { color: '#4a3aa8', bg: '#e4dff8' },
+  info: { color: '#8a5d06', bg: '#fde8c9' },
+  proposed: { color: '#8a5d06', bg: '#fde8c9' },
+  scheduled: { color: '#1f6b55', bg: '#dff3ec' },
+  progress: { color: '#1e5a8e', bg: '#dbeefe' },
+  done: { color: '#ffffff', bg: '#3F3186' },
+  invoiced: { color: '#ffffff', bg: '#2C2266' },
+  cancelled: { color: '#b3364a', bg: '#fbe3e7' },
+}
+
+// Calendar days are plain YYYY-MM-DD strings, handled in UTC so the browser's
+// timezone can never shift a service to the neighbouring day.
+const toKey = (d: Date) => d.toISOString().slice(0, 10)
+const fromKey = (k: string) => new Date(`${k}T00:00:00Z`)
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x }
+const fmt = (k: string, o: Intl.DateTimeFormatOptions) => fromKey(k).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' })
+
+export default function PortalCalendar({ events, properties, today, historyDays }: {
+  events: CalEvent[]
+  properties: { id: string; name: string }[]
+  today: string
+  historyDays: number
+}) {
+  const base = usePortalBase()
+  const router = useRouter()
+  const [view, setView] = useState<'month' | 'week'>('month')
+  const [anchor, setAnchor] = useState(today)
+  const [prop, setProp] = useState('all')
+
+  const a = fromKey(anchor)
+  const first = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1))
+  const mStart = addDays(first, -first.getUTCDay())
+  const wStart = addDays(a, -a.getUTCDay())
+  const wEnd = addDays(wStart, 6)
+  const days = view === 'month'
+    ? Array.from({ length: 42 }, (_, i) => addDays(mStart, i))
+    : Array.from({ length: 7 }, (_, i) => addDays(wStart, i))
+
+  const visible = events.filter(e => prop === 'all' || e.propertyId === prop)
+  const byDay: Record<string, CalEvent[]> = {}
+  for (const e of visible) (byDay[e.date] ||= []).push(e)
+  for (const k of Object.keys(byDay)) byDay[k].sort((x, y) => (x.time || 'z').localeCompare(y.time || 'z'))
+
+  const shift = (n: number) => {
+    if (view === 'month') setAnchor(toKey(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + n, 1))))
+    else setAnchor(toKey(addDays(a, 7 * n)))
+  }
+  const title = view === 'month'
+    ? fmt(toKey(first), { month: 'long', year: 'numeric' })
+    : `${fmt(toKey(wStart), { month: 'short', day: 'numeric' })} – ${fmt(toKey(wEnd), wStart.getUTCMonth() === wEnd.getUTCMonth() ? { day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })}`
+  const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
+  const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || (x.time || 'z').localeCompare(y.time || 'z'))
+  const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
+  const short = (e: CalEvent) => [e.unit, e.serviceType.replace(' Cleaning', '')].filter(Boolean).join(' · ')
+  const tooOld = toKey(addDays(fromKey(today), -historyDays))
+
+  return (
+    <div>
+      <div className="cal-bar">
+        <div className="cal-nav">
+          <button className="ib" aria-label={'Previous ' + view} onClick={() => shift(-1)}><Icon n="chevl" /></button>
+          <button className="ib" aria-label={'Next ' + view} onClick={() => shift(1)}><Icon n="chev" /></button>
+        </div>
+        <h2 className="fd">{title}</h2>
+        <button className="pill" onClick={() => setAnchor(today)}>Today</button>
+        <div className="seg" role="tablist" aria-label="Calendar view">
+          <button className={view === 'month' ? 'on' : ''} onClick={() => setView('month')}>Month</button>
+          <button className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>Week</button>
+        </div>
+        {properties.length > 1 && (
+          <div className="pills">
+            <button className={'pill' + (prop === 'all' ? ' on' : '')} onClick={() => setProp('all')}>All properties</button>
+            {properties.map(p => <button key={p.id} className={'pill' + (prop === p.id ? ' on' : '')} onClick={() => setProp(p.id)}>{p.name}</button>)}
+          </div>
+        )}
+      </div>
+
+      {view === 'month' ? (
+        <div className="cal">
+          <div className="cal-h">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <div key={d}>{d}</div>)}</div>
+          <div className="cal-g">
+            {days.map(d => {
+              const k = toKey(d)
+              const out = d.getUTCMonth() !== first.getUTCMonth()
+              const past = k < today
+              const evs = byDay[k] || []
+              return (
+                <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past ? ' can' : '')}
+                  onClick={e => { if (!past && e.target === e.currentTarget) newOn(k) }}>
+                  <span className="dn">{d.getUTCDate()}</span>
+                  {!past && <span className="add" aria-hidden="true" onClick={() => newOn(k)}>+</span>}
+                  {evs.slice(0, 3).map(e => (
+                    <Link key={e.id} href={base + e.href} className={'ev' + (e.unconfirmed ? ' dash' : '')} style={{ background: COLORS[e.status].bg, color: COLORS[e.status].color, textDecoration: 'none' }}
+                      title={`${e.serviceType} · ${e.propertyName}${e.unit ? ' · ' + e.unit : ''}`}>
+                      {short(e)}
+                    </Link>
+                  ))}
+                  {evs.length > 3 && <button className="lnk" style={{ fontSize: 11.5, textAlign: 'left' }} onClick={() => { setAnchor(k); setView('week') }}>+{evs.length - 3} more</button>}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="wkw"><div className="cal wk">
+          {days.map(d => {
+            const k = toKey(d)
+            const past = k < today
+            const evs = byDay[k] || []
+            return (
+              <div key={k} className={'wd' + (k === today ? ' today' : '') + (past ? ' past' : '')}>
+                <div className="wd-h"><span>{fmt(k, { weekday: 'short' })}</span><b>{d.getUTCDate()}</b></div>
+                <div className="wd-b">
+                  {evs.map(e => {
+                    const c = COLORS[e.status]
+                    return (
+                      <Link key={e.id} href={base + e.href} className={'wev' + (e.unconfirmed ? ' dash' : '')} style={{ borderLeftColor: c.bg === '#3F3186' || c.bg === '#2C2266' ? c.bg : c.color, textDecoration: 'none' }}>
+                        <small>{e.time || (e.status === 'proposed' ? 'Proposed' : e.unconfirmed ? 'Not confirmed' : '')}</small>
+                        <b>{e.unit || '—'}</b>
+                        <span>{e.serviceType}</span>
+                        <span className="wp">{e.propertyName}</span>
+                        <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
+                      </Link>
+                    )
+                  })}
+                  {!past && <button className="wadd" onClick={() => newOn(k)}><Icon n="plus" />Request</button>}
+                </div>
+              </div>
+            )
+          })}
+        </div></div>
+      )}
+
+      <div className="legend">
+        <span><i style={{ background: '#dff3ec', boxShadow: 'inset 0 0 0 1.5px #1f6b55' }}></i>Confirmed</span>
+        <span><i style={{ background: '#dbeefe' }}></i>In progress</span>
+        <span><i style={{ background: '#3F3186' }}></i>Completed / invoiced</span>
+        <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 1.5px #4a3aa8' }}></i>Request — not confirmed yet</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Click any upcoming day to request a unit turn</span>
+      </div>
+      {anchor < tooOld && <p style={{ fontSize: 13, marginTop: 8 }}>The calendar shows the last {historyDays} days and everything ahead.</p>}
+
+      <div className="agenda">
+        <section className="card">
+          <div className="ch">
+            <h3>{view === 'month' ? fmt(toKey(first), { month: 'long' }) : 'This week'}</h3>
+            <button className="btn btn-p btn-sm" onClick={() => newOn(null)}><Icon n="plus" />Request</button>
+          </div>
+          {listEvents.length === 0 && <div className="empty"><b>Nothing scheduled</b>Tap Request to add a unit turn.</div>}
+          {listEvents.map(e => (
+            <Link className="row" key={e.id} href={base + e.href}>
+              <span className="dt"><b>{Number(e.date.slice(8, 10))}</b><span>{fmt(e.date, { weekday: 'short' })}</span></span>
+              <span className="tx"><b>{e.serviceType}</b><span>{[e.propertyName, e.unit, e.time].filter(Boolean).join(' · ')}</span></span>
+              <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
+            </Link>
+          ))}
+        </section>
+      </div>
+    </div>
+  )
+}

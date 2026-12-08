@@ -76,7 +76,7 @@ describe('GET /api/portal/me', () => {
     expect(res.status).toBe(200)
     const body = await res.json()
     expect(body.properties.map((p: any) => p.id)).toEqual(['prop-B'])
-    expect(body.user).toEqual({ id: 'pu-1', name: 'Carlos Rivera', email: 'carlos@example.com', role: 'Maintenance Supervisor', phone: null, mustChangePassword: false })
+    expect(body.user).toEqual({ id: 'pu-1', name: 'Carlos Rivera', email: 'carlos@example.com', role: 'Maintenance Supervisor', phone: null, mustChangePassword: false, notifyEmail: true })
   })
 
   it('401 without a session', async () => {

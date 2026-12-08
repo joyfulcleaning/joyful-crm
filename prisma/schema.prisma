@@ -440,6 +440,9 @@ model Client {
   // Client Portal: whether the property's portal users may see completion
   // photos. Off until Joyful turns it on for that property.
   portalPhotoAccess    Boolean         @default(false)
+  // Client Portal: email the property's portal users the day before each
+  // service. Off until Joyful turns it on in the client's profile.
+  portalReminders      Boolean         @default(false)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   management     Management? @relation(fields: [managementId], references: [id])
@@ -451,6 +454,7 @@ model Client {
   portalUsers    PortalUserClient[]
   portalRequests PortalRequest[]
   portalChangeRequests PortalChangeRequest[]
+  portalRatings  PortalRating[]
 
   @@map("clients")
 }
@@ -499,6 +503,8 @@ model Service {
   // reschedule/cancellation requests clients sent for it.
   portalRequest        PortalRequest?
   portalChangeRequests PortalChangeRequest[]
+  portalRating         PortalRating?
+  portalReminders      PortalReminder[]
 
   @@map("services")
 }
@@ -1122,6 +1128,8 @@ model PortalUser {
   resetTokenHash  String?   @unique
   resetExpiresAt  DateTime?
   notifyEmail     Boolean   @default(true)
+  // Portal notifications (the bell) newer than this are unread.
+  notificationsSeenAt DateTime?
   lastLoginAt     DateTime?
   createdById     String?
   createdBy       User?     @relation("PortalUserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -1131,6 +1139,7 @@ model PortalUser {
   sessions        PortalSession[]
   requests        PortalRequest[]
   changeRequests  PortalChangeRequest[]
+  ratings         PortalRating[]
 
   @@map("portal_users")
 }
@@ -1311,4 +1320,40 @@ model PortalEvent {
   @@index([changeRequestId])
   @@index([emailStatus])
   @@map("portal_events")
+}
+
+// ─── Client Portal: ratings and reminders (Sprint 3) ──────────────────────────
+
+// A client's rating of a completed service. One per service.
+model PortalRating {
+  id           String      @id @default(uuid())
+  serviceId    String      @unique
+  clientId     String
+  portalUserId String?
+  raterName    String
+  stars        Int         // 1–5
+  comment      String?
+  createdAt    DateTime    @default(now())
+  service      Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  client       Client      @relation(fields: [clientId], references: [id])
+  portalUser   PortalUser? @relation(fields: [portalUserId], references: [id], onDelete: SetNull)
+
+  @@index([clientId])
+  @@index([createdAt])
+  @@map("portal_ratings")
+}
+
+// Day-before reminder emails sent to a property's portal users. Unique per
+// service and date: a service is reminded once per date it is scheduled on
+// (moving it to another day re-arms it).
+model PortalReminder {
+  id          String   @id @default(uuid())
+  serviceId   String
+  serviceDate DateTime @db.Date
+  recipients  Int      @default(0)
+  sentAt      DateTime @default(now())
+  service     Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, serviceDate])
+  @@map("portal_reminders")
 }
