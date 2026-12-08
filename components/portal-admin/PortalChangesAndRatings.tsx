@@ -23,7 +23,7 @@ type Rating = {
 
 const fmtYmd = (ymd: string | null) => { if (!ymd) return ''; const [y, m, d] = ymd.split('-'); return `${m}-${d}-${y}` }
 const fmtTime = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); if (Number.isNaN(h)) return hhmm; return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}` }
-const inputCls = 'w-full bg-[#0f1117] border border-[#2a2f3d] rounded-lg px-3 py-2 text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4A3FB0]'
+const inputCls = 'w-full bg-[#0d0f14] border border-[#2a2f3d] rounded-lg px-3 py-2 text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4A3FB0]'
 
 export function PortalServiceChanges({ onChanged }: { onChanged: () => void }) {
   const { t } = useI18n()

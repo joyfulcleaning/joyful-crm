@@ -263,7 +263,7 @@ export default function PortalRequestsPanel() {
   )
 }
 
-const inputCls = 'w-full bg-[#0f1117] border border-[#2a2f3d] rounded-lg px-3 py-2 text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4A3FB0]'
+const inputCls = 'w-full bg-[#0d0f14] border border-[#2a2f3d] rounded-lg px-3 py-2 text-xs text-[#e8eaf0] focus:outline-none focus:border-[#4A3FB0]'
 const labelCls = 'block text-[10px] font-bold uppercase tracking-wider text-[#6b7280] mb-1'
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -436,7 +436,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                 <div className={labelCls}>{s.photos}</div>
                 <div className="flex gap-2 flex-wrap">
                   {d.photos.map(p => (
-                    <a key={p.id} href={p.full || '#'} target="_blank" rel="noreferrer" className="w-20 h-20 rounded-lg overflow-hidden border border-[#2a2f3d] bg-[#0f1117] flex items-center justify-center text-[10px] text-[#6b7280]">
+                    <a key={p.id} href={p.full || '#'} target="_blank" rel="noreferrer" className="w-20 h-20 rounded-lg overflow-hidden border border-[#2a2f3d] bg-[#0d0f14] flex items-center justify-center text-[10px] text-[#6b7280]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       {p.thumb ? <img src={p.thumb} alt="" className="w-full h-full object-cover" /> : (p.fileName || 'HEIC')}
                     </a>
