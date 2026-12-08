@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import type { PortalStatusKey } from '@/lib/portal/request-status'
@@ -14,6 +14,11 @@ export type CalEvent = {
   time: string
   unit: string
   serviceType: string
+  // #5941 for a CRM service, PR-1010 for a portal request.
+  reference: string
+  roomSize: string
+  // For requests not confirmed yet: 'Requested' or 'Proposed'.
+  dateLabel: string
   propertyId: string
   propertyName: string
   status: PortalStatusKey
@@ -42,6 +47,13 @@ const toKey = (d: Date) => d.toISOString().slice(0, 10)
 const fromKey = (k: string) => new Date(`${k}T00:00:00Z`)
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setUTCDate(x.getUTCDate() + n); return x }
 const fmt = (k: string, o: Intl.DateTimeFormatOptions) => fromKey(k).toLocaleDateString('en-US', { ...o, timeZone: 'UTC' })
+// "9:00 AM" → minutes since midnight, so 9 AM sorts before 10 AM and 1 PM.
+// Events without a time go last.
+const minutes = (t: string) => {
+  const m = /^(\d{1,2}):(\d{2}) (AM|PM)$/.exec(t)
+  return m ? (Number(m[1]) % 12) * 60 + Number(m[2]) + (m[3] === 'PM' ? 720 : 0) : 24 * 60
+}
+const byTime = (x: CalEvent, y: CalEvent) => minutes(x.time) - minutes(y.time)
 
 export default function PortalCalendar({ events, properties, today, historyDays }: {
   events: CalEvent[]
@@ -54,6 +66,9 @@ export default function PortalCalendar({ events, properties, today, historyDays 
   const [view, setView] = useState<'month' | 'week'>('month')
   const [anchor, setAnchor] = useState(today)
   const [prop, setProp] = useState('all')
+  // The day whose services are listed under the calendar (desktop).
+  const [selected, setSelected] = useState(today)
+  const panelRef = useRef<HTMLElement>(null)
 
   const a = fromKey(anchor)
   const first = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth(), 1))
@@ -67,7 +82,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
   const visible = events.filter(e => prop === 'all' || e.propertyId === prop)
   const byDay: Record<string, CalEvent[]> = {}
   for (const e of visible) (byDay[e.date] ||= []).push(e)
-  for (const k of Object.keys(byDay)) byDay[k].sort((x, y) => (x.time || 'z').localeCompare(y.time || 'z'))
+  for (const k of Object.keys(byDay)) byDay[k].sort(byTime)
 
   const shift = (n: number) => {
     if (view === 'month') setAnchor(toKey(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + n, 1))))
@@ -77,10 +92,17 @@ export default function PortalCalendar({ events, properties, today, historyDays 
     ? fmt(toKey(first), { month: 'long', year: 'numeric' })
     : `${fmt(toKey(wStart), { month: 'short', day: 'numeric' })} – ${fmt(toKey(wEnd), wStart.getUTCMonth() === wEnd.getUTCMonth() ? { day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })}`
   const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
-  const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || (x.time || 'z').localeCompare(y.time || 'z'))
+  const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byTime(x, y))
   const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
   const short = (e: CalEvent) => [e.unit, e.serviceType.replace(' Cleaning', '')].filter(Boolean).join(' · ')
   const tooOld = toKey(addDays(fromKey(today), -historyDays))
+  const pick = (k: string) => {
+    setSelected(k)
+    // Bring the day's list into view when it's below the fold.
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+  }
+  const dayEvents = byDay[selected] || []
+  const selectedPast = selected < today
 
   return (
     <div>
@@ -113,17 +135,19 @@ export default function PortalCalendar({ events, properties, today, historyDays 
               const past = k < today
               const evs = byDay[k] || []
               return (
-                <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past ? ' can' : '')}
-                  onClick={e => { if (!past && e.target === e.currentTarget) newOn(k) }}>
+                <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past ? ' can' : '') + (k === selected ? ' sel' : '')}
+                  role="button" tabIndex={0} aria-pressed={k === selected} aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} service${evs.length === 1 ? '' : 's'}`}
+                  onClick={() => pick(k)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(k) } }}>
                   <span className="dn">{d.getUTCDate()}</span>
-                  {!past && <span className="add" aria-hidden="true" onClick={() => newOn(k)}>+</span>}
+                  {!past && <button className="add" title="Request a unit turn on this day" aria-label="Request a unit turn on this day" onClick={e => { e.stopPropagation(); newOn(k) }}>+</button>}
                   {evs.slice(0, 3).map(e => (
                     <Link key={e.id} href={base + e.href} className={'ev' + (e.unconfirmed ? ' dash' : '')} style={{ background: COLORS[e.status].bg, color: COLORS[e.status].color, textDecoration: 'none' }}
+                      onClick={ev => ev.stopPropagation()}
                       title={`${e.serviceType} · ${e.propertyName}${e.unit ? ' · ' + e.unit : ''}`}>
                       {short(e)}
                     </Link>
                   ))}
-                  {evs.length > 3 && <button className="lnk" style={{ fontSize: 11.5, textAlign: 'left' }} onClick={() => { setAnchor(k); setView('week') }}>+{evs.length - 3} more</button>}
+                  {evs.length > 3 && <button className="lnk" style={{ fontSize: 11.5, textAlign: 'left' }} onClick={ev => { ev.stopPropagation(); pick(k) }}>+{evs.length - 3} more</button>}
                 </div>
               )
             })}
@@ -136,8 +160,8 @@ export default function PortalCalendar({ events, properties, today, historyDays 
             const past = k < today
             const evs = byDay[k] || []
             return (
-              <div key={k} className={'wd' + (k === today ? ' today' : '') + (past ? ' past' : '')}>
-                <div className="wd-h"><span>{fmt(k, { weekday: 'short' })}</span><b>{d.getUTCDate()}</b></div>
+              <div key={k} className={'wd' + (k === today ? ' today' : '') + (past ? ' past' : '') + (k === selected ? ' sel' : '')}>
+                <button className="wd-h" aria-pressed={k === selected} onClick={() => pick(k)}><span>{fmt(k, { weekday: 'short' })}</span><b>{d.getUTCDate()}</b></button>
                 <div className="wd-b">
                   {evs.map(e => {
                     const c = COLORS[e.status]
@@ -164,9 +188,33 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         <span><i style={{ background: '#dbeefe' }}></i>In progress</span>
         <span><i style={{ background: '#3F3186' }}></i>Completed / invoiced</span>
         <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 1.5px #4a3aa8' }}></i>Request — not confirmed yet</span>
-        <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Click any upcoming day to request a unit turn</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Click a day to see its services · + to request a unit turn</span>
       </div>
       {anchor < tooOld && <p style={{ fontSize: 13, marginTop: 8 }}>The calendar shows the last {historyDays} days and everything ahead.</p>}
+
+      <section className="card dayp" ref={panelRef} aria-live="polite">
+        <div className="ch">
+          <div>
+            <h3>{fmt(selected, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</h3>
+            <span className="dayp-n">{dayEvents.length === 0 ? 'Nothing scheduled' : `${dayEvents.length} service${dayEvents.length === 1 ? '' : 's'}`}{selected === today ? ' · Today' : ''}</span>
+          </div>
+          {!selectedPast && <button className="btn btn-p btn-sm" onClick={() => newOn(selected)}><Icon n="plus" />Request a unit turn on this day</button>}
+        </div>
+        {dayEvents.length === 0 && (
+          <div className="empty"><b>No services on this day</b>{selectedPast ? 'Pick another day on the calendar.' : 'Use the button above to request a unit turn.'}</div>
+        )}
+        {dayEvents.map(e => (
+          <Link className="row dr" key={e.id} href={base + e.href}>
+            <span className="dr-t">{e.time || (e.unconfirmed ? 'Time TBD' : '—')}</span>
+            <span className="tx">
+              <b>{[e.unit || '—', e.serviceType].join(' · ')}</b>
+              <span>{[e.propertyName, e.roomSize, e.reference].filter(Boolean).join(' · ')}</span>
+              {e.unconfirmed && <span className="dr-n">Not confirmed yet · {e.dateLabel || 'Requested'} date</span>}
+            </span>
+            <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
+          </Link>
+        ))}
+      </section>
 
       <div className="agenda">
         <section className="card">

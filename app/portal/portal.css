@@ -589,3 +589,21 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .pl-txt{font-size:14.5px;font-weight:600;color:var(--mute)}
 @keyframes jp-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.jp .pl{animation:none}.jp .pl-spin{animation-duration:2.4s}}
+/* Calendar: pick a day to list its services under the calendar */
+.jp .cd{cursor:pointer}
+.jp .cd:hover{background:var(--surface)}
+.jp .cd:focus-visible{outline:2px solid var(--indigo);outline-offset:-2px}
+.jp .cd.sel{box-shadow:inset 0 0 0 2px var(--indigo)}
+.jp .cd .add{border:0;padding:0;cursor:pointer}
+.jp .cd .add:focus-visible{opacity:1}
+.jp button.wd-h{border:0;border-bottom:1px solid var(--line);width:100%;font:inherit;cursor:pointer}
+.jp button.wd-h:hover{background:var(--lav)}
+.jp .wd.sel .wd-h{background:var(--lav)}
+.jp .dayp{margin-top:18px}
+.jp .dayp .ch{align-items:flex-start}
+.jp .dayp-n{display:block;font-size:13px;color:var(--mute);margin-top:2px}
+.jp .dr .dr-t{width:84px;flex:none;text-align:center;background:var(--lav);color:var(--indigo);border-radius:12px;padding:8px 4px;font-weight:700;font-size:13px}
+.jp .dr .tx{flex:1;min-width:0}
+.jp .dr .tx span{display:block}
+.jp .dr .tx .dr-n{color:#8a5d06;font-weight:600;font-size:12.5px}
+@media (max-width:860px){.jp .dayp{display:none}}
