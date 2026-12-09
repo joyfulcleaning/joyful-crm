@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { JOYFUL_TURN_STATUSES } from '@/lib/portal/request-status'
 import { defaultPushEnabled, defaultPushRoles } from '@/lib/notification-defaults'
 
 // Sends a push notification to every registered device belonging to a user
@@ -40,7 +41,21 @@ export async function pendingRequestCount(): Promise<number> {
       prisma.supplyRequest.count({ where: { status: 'pending' } }),
       prisma.staffAbsence.count({ where: { status: 'pending' } }),
     ])
-    return ai + supplies + absences
+    return ai + supplies + absences + await portalPending()
+  } catch {
+    return 0
+  }
+}
+
+// Client Portal requests and change requests waiting on Joyful (the mobile
+// app's Portal tab). Kept apart so the portal tables can never break the badge.
+async function portalPending(): Promise<number> {
+  try {
+    const [requests, changes] = await Promise.all([
+      prisma.portalRequest.count({ where: { status: { in: JOYFUL_TURN_STATUSES } } }),
+      prisma.portalChangeRequest.count({ where: { status: 'pending' } }),
+    ])
+    return requests + changes
   } catch {
     return 0
   }

@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { sendPlainEmail } from '@/lib/email'
-import { sendPushToRoles, REQUEST_SOUND, REQUEST_THREAD } from '@/lib/push'
+import { pendingRequestCount, sendPushToRoles, REQUEST_SOUND, REQUEST_THREAD } from '@/lib/push'
 
 // ─── Portal request history, emails and Joyful alerts ─────────────────────────
 
@@ -149,7 +149,12 @@ export function crmBase(): string {
 // Tells Joyful (admins) something happened on the portal: email to the
 // company's Primary Email (Settings → Business) and a push to admins, under
 // the same "Requests" toggles the phone assistant's queue uses. Never throws.
-export async function notifyJoyful(opts: { subject: string; html: string; pushTitle: string; pushBody: string; requestId?: string }) {
+// `view` tells the mobile app which part of its Portal tab to open on tap:
+// a request (with requestId), a change to a CRM-scheduled service, or ratings.
+export async function notifyJoyful(opts: {
+  subject: string; html: string; pushTitle: string; pushBody: string
+  requestId?: string; view?: 'requests' | 'changes' | 'ratings'
+}) {
   try {
     const [emailSetting, toggle] = await Promise.all([
       prisma.setting.findUnique({ where: { key: 'biz.email' } }),
@@ -161,10 +166,12 @@ export async function notifyJoyful(opts: { subject: string; html: string; pushTi
     console.error('[portal] admin email failed:', err)
   }
   try {
+    // The app-icon badge: a count that fails must not cost the push itself.
+    const badge = await pendingRequestCount().catch(() => undefined)
     await sendPushToRoles(
       'aiRequest', opts.pushTitle, opts.pushBody,
-      { type: 'portalRequest', requestId: opts.requestId ?? null },
-      { sound: REQUEST_SOUND, threadId: REQUEST_THREAD },
+      { type: 'portalRequest', requestId: opts.requestId ?? null, view: opts.view ?? 'requests' },
+      { sound: REQUEST_SOUND, threadId: REQUEST_THREAD, badge },
     )
   } catch (err) {
     console.error('[portal] admin push failed:', err)

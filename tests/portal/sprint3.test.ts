@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; subject: string }[], pushes: [] as string[], user: null as any }))
 vi.mock('@/lib/prisma', () => ({ get prisma() { return state.db } }))
 vi.mock('@/lib/email', () => ({ sendPlainEmail: async (to: string, subject: string) => { state.emails.push({ to, subject }) } }))
-vi.mock('@/lib/push', () => ({ sendPushToRoles: async (_k: string, title: string) => { state.pushes.push(title) }, REQUEST_SOUND: 'x', REQUEST_THREAD: 'y' }))
+vi.mock('@/lib/push', () => ({ sendPushToRoles: async (_k: string, title: string) => { state.pushes.push(title) }, REQUEST_SOUND: 'x', REQUEST_THREAD: 'y', pendingRequestCount: async () => 0 }))
 vi.mock('@/lib/cron-auth', () => ({ rejectUnauthorizedCron: () => null }))
 vi.mock('@/lib/invoice-pdf', () => ({ generateInvoicePDF: async () => Buffer.from('%PDF-fake') }))
 vi.mock('@/lib/portal/auth', async orig => ({

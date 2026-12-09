@@ -159,5 +159,7 @@ export async function requestServiceChange(user: PortalPrincipal, serviceId: str
     detail: reason,
     link: crmLink(),
   })
-  await notifyJoyful({ ...mail, pushTitle: `Client Portal: ${title}`, pushBody: `${ref} · ${service.client.name} · Unit ${service.unit ?? '—'}`, requestId: requestId ?? undefined })
+  await notifyJoyful({ ...mail, pushTitle: `Client Portal: ${title}`, pushBody: `${ref} · ${service.client.name} · Unit ${service.unit ?? '—'}`,
+    // A service Joyful scheduled in the CRM has no request: open the Changes list.
+    requestId: requestId ?? undefined, view: requestId ? 'requests' : 'changes' })
 }

@@ -50,6 +50,7 @@ export async function rateService(user: PortalPrincipal, serviceId: string, body
         <p><a href="${esc(crmBase())}/ai-requests?tab=portal">See ratings in the CRM</a></p>`,
       pushTitle: `${stars}-star rating from the Client Portal`,
       pushBody: `${service.client.name} · ${service.unit ?? ''} · ${service.type}`,
+      view: 'ratings',
     })
   }
 }

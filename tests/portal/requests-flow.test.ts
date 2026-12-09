@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; s
 vi.mock('@/lib/prisma', () => ({ get prisma() { return state.db } }))
 vi.mock('@/lib/email', () => ({ sendPlainEmail: async (to: string, subject: string) => { state.emails.push({ to, subject }) } }))
 vi.mock('@/lib/notify-admin', () => ({ notifyEvent: async () => {} }))
-vi.mock('@/lib/push', () => ({ sendPushToRoles: async () => {}, REQUEST_SOUND: 'x', REQUEST_THREAD: 'y' }))
+vi.mock('@/lib/push', () => ({ sendPushToRoles: async () => {}, REQUEST_SOUND: 'x', REQUEST_THREAD: 'y', pendingRequestCount: async () => 0 }))
 
 import { createPortalRequests, getPortalRequest } from '@/lib/portal/requests'
 import { approveRequest, proposeDate } from '@/lib/portal/approval'
