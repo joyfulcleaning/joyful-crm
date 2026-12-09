@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import {
   Plus, Search, Building2, Home, Layers, X, LayoutGrid, Table2, List, Rows3,
   ChevronDown, ChevronRight, ChevronUp, Download,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import ClientModal from '@/components/modals/ClientModal'
-import ClientDetailModal from '@/components/modals/ClientDetailModal'
+import { CLIENT_NAV_KEY } from '@/components/clients/ClientProfile'
 import { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS } from '@/components/modals/ManagementModal'
 import ErrorBanner from '@/components/ErrorBanner'
 import ViewSwitcher, { InlineSelect, relativeDay, usePersistentChoice } from '@/components/ui/ViewSwitcher'
@@ -75,6 +76,7 @@ function StatusDot({ active }: { active: boolean }) {
 
 export default function ClientsTab() {
   const { t } = useI18n()
+  const router = useRouter()
   const v = t.views
   const today = localDateStr()
 
@@ -84,8 +86,6 @@ export default function ClientsTab() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('active')
   const [modalOpen, setModalOpen] = useState(false)
-  const [selectedClient, setSelectedClient] = useState<any>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
 
   const [view, setView]       = usePersistentChoice<View>('clients-view', VIEWS, 'cards')
   const [groupBy, setGroupBy] = usePersistentChoice<GroupBy>('clients-group-by', GROUPS, 'management')
@@ -98,14 +98,19 @@ export default function ClientsTab() {
         setClients(data)
         setLoadError(null)
         setLoading(false)
-        setSelectedClient((prev: any) => prev ? (data.find((c: any) => c.id === prev.id) ?? prev) : null)
       })
       .catch((err) => { setLoadError(err.message || t.clientsPage.loadClientsError); setLoading(false) })
   }
 
   useEffect(() => { loadClients() }, [])
 
-  const open = (c: any) => { setSelectedClient(c); setDetailOpen(true) }
+  // The profile is its own page (/clients/<id>). Its previous / next arrows
+  // walk the list in the order it's on screen, so that order goes along.
+  const open = (c: any) => {
+    const order = view === 'grouped' ? groups.flatMap(g => g.items) : filtered
+    try { sessionStorage.setItem(CLIENT_NAV_KEY, JSON.stringify(order.map((x: any) => x.id))) } catch {}
+    router.push(`/clients/${c.id}`)
+  }
 
   const typeLabel = (c: any) => c.type === 'commercial' ? t.clientsPage.filterCommercial : t.clientsPage.filterResidential
   const statusLabel = (c: any) => c.status === 'active' ? t.clientsPage.filterActive : t.clientsPage.filterInactive
@@ -541,12 +546,6 @@ export default function ClientsTab() {
       )}
 
       <ClientModal open={modalOpen} onClose={() => setModalOpen(false)} onSuccess={loadClients} />
-      <ClientDetailModal
-        client={selectedClient}
-        open={detailOpen}
-        onClose={() => { setDetailOpen(false); setSelectedClient(null) }}
-        onSuccess={loadClients}
-      />
     </div>
   )
 }
