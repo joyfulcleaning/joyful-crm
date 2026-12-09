@@ -1,8 +1,8 @@
-import ClientProfile from '@/components/clients/ClientProfile'
+import { redirect } from 'next/navigation'
 
-// A client's profile as its own page: the browser's back button works and
-// other screens can link straight to it.
-export default async function ClientProfilePage({ params }: { params: Promise<{ id: string }> }) {
+// The client profile opens over the clients list (/clients?client=<id>), like
+// the staff profile. Links to the old address still land on it.
+export default async function ClientProfileRedirect({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  return <ClientProfile id={id} />
+  redirect(`/clients?client=${encodeURIComponent(id)}`)
 }

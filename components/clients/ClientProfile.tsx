@@ -1,7 +1,6 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
   AlertTriangle, Building2, ChevronLeft, ChevronRight, ExternalLink, Home, Layers, Mail, MapPin, Pencil, Phone, Save, Search, Star,
@@ -14,14 +13,13 @@ import InvoiceDetailModal from '@/components/modals/InvoiceDetailModal'
 import EstimateVisitModal from '@/components/modals/EstimateVisitModal'
 import { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS, PRIVATE_CUSTOMER_NAME, type PriceConditions } from '@/components/modals/ManagementModal'
 
-// The client's own page (/clients/<id>), laid out like the staff profile:
-// header with previous / next, a hero with the key numbers, and tabs. Each
-// card edits and saves on its own. Activity (services, invoices, estimates,
-// Client Portal) comes from /api/clients/<id>/overview; saving still goes
-// through PATCH /api/clients/<id>, which expects the whole record.
-
-// sessionStorage key: the client ids in the order the list showed them.
-export const CLIENT_NAV_KEY = 'clients-nav-order'
+// A client's profile, laid out like the staff profile: header with previous /
+// next, a hero with the key numbers, and tabs. It opens over the clients list
+// (/clients?client=<id>) like the staff profile does, so it shows at once with
+// the record the list already has, and the list is still there, as it was,
+// on the way back. Activity (services, invoices, estimates, Client Portal)
+// fills in from /api/clients/<id>/overview. Each card edits and saves on its
+// own through PATCH /api/clients/<id>, which expects the whole record.
 
 const CARD = 'bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-hidden'
 const CARD_HEAD = 'px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-3'
@@ -129,6 +127,18 @@ function pricesFromManagement(mgmt: Management | undefined): PriceRef {
 
 function Pill({ color, children }: { color: string; children: React.ReactNode }) {
   return <span className="px-2 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap" style={{ backgroundColor: `${color}1f`, color }}>{children}</span>
+}
+
+function Skel({ h = 14, w = '100%' }: { h?: number; w?: number | string }) {
+  return <div className="animate-pulse bg-[var(--surface2)] rounded-md" style={{ height: h, width: w }} />
+}
+// Placeholder rows while the activity loads.
+function SkelRows({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="p-4 space-y-3">
+      {Array.from({ length: rows }, (_, i) => <Skel key={i} h={14} w={`${92 - i * 9}%`} />)}
+    </div>
+  )
 }
 
 // ─── One editable card ──────────────────────────────────────────────────────
@@ -307,17 +317,27 @@ function PriceSection({ client, onSave }: { client: ClientRecord; onSave: (price
 }
 
 // ─── The page ───────────────────────────────────────────────────────────────
-export default function ClientProfile({ id }: { id: string }) {
+// The parent mounts this with key={id}, so every client starts fresh.
+export default function ClientProfile({ id, initial, navIds, onBack, onSelect, onChanged }: {
+  id: string
+  // The record from the clients list, shown at once while the rest loads.
+  initial: (ClientRecord & { serviceCount?: number; lastServiceDate?: string | null; nextServiceDate?: string | null }) | null
+  // Client ids in the order the list showed them (previous / next).
+  navIds: string[]
+  onBack: () => void
+  onSelect: (id: string) => void
+  // A card was saved: the list refreshes in the background.
+  onChanged: () => void
+}) {
   const { t } = useI18n()
   const p = t.clientProfile
-  const router = useRouter()
 
   const [data, setData] = useState<Overview | null>(null)
+  const [client, setClient] = useState<ClientRecord | null>(initial)
   const [error, setError] = useState<string | null>(null)
   const [notFound, setNotFound] = useState(false)
   const [tab, setTab] = useState<TabKey>('summary')
   const [managements, setManagements] = useState<Management[]>([])
-  const [navIds, setNavIds] = useState<string[]>([])
   const [svcFilter, setSvcFilter] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('all')
   const [svcSearch, setSvcSearch] = useState('')
   const [svcLimit, setSvcLimit] = useState(50)
@@ -333,6 +353,7 @@ export default function ClientProfile({ id }: { id: string }) {
       if (res.status === 404) { setNotFound(true); return }
       if (!res.ok) throw new Error(body?.error || p.loadError)
       setData(body)
+      setClient(body.client)
       setError(null)
     } catch (err) {
       setError(err instanceof Error && err.message ? err.message : p.loadError)
@@ -341,36 +362,21 @@ export default function ClientProfile({ id }: { id: string }) {
 
   useEffect(() => { queueMicrotask(load) }, [load])
 
-  // Previous / next follow the list as it was on screen; opened from a link,
-  // they fall back to every client by name.
-  useEffect(() => {
-    let ids: string[] = []
-    try { ids = JSON.parse(sessionStorage.getItem(CLIENT_NAV_KEY) || '[]') } catch {}
-    if (ids.includes(id)) { queueMicrotask(() => setNavIds(ids)); return }
-    fetch('/api/clients').then(r => r.ok ? r.json() : []).then((list: { id: string }[]) => {
-      if (Array.isArray(list)) setNavIds(list.map(c => c.id))
-    }).catch(() => {})
-  }, [id])
-
   useEffect(() => {
     fetch('/api/management').then(r => r.ok ? r.json() : []).then(list => setManagements(Array.isArray(list) ? list : [])).catch(() => {})
   }, [])
 
-  // A new client from the arrows starts on its summary with fresh filters.
-  useEffect(() => {
-    queueMicrotask(() => { setTab('summary'); setSvcFilter('all'); setSvcSearch(''); setSvcLimit(50) })
-  }, [id])
-
   async function patch(changes: Record<string, unknown>) {
-    if (!data) return
+    if (!client) return
     const res = await fetch(`/api/clients/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...bodyOf(data.client), ...changes }),
+      body: JSON.stringify({ ...bodyOf(client), ...changes }),
     })
     const body = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(body?.error || p.saveError)
-    setData(d => d ? { ...d, client: body } : d)
+    setClient(body)
+    onChanged()
   }
 
   async function openServiceById(sid: string) {
@@ -391,7 +397,7 @@ export default function ClientProfile({ id }: { id: string }) {
   }
 
   const index = navIds.indexOf(id)
-  const go = (to: string | undefined) => { if (to) router.push(`/clients/${to}`) }
+  const go = (to: string | undefined) => { if (to) onSelect(to) }
 
   const services = useMemo(() => data?.services ?? [], [data])
   const filteredServices = useMemo(() => {
@@ -411,40 +417,51 @@ export default function ClientProfile({ id }: { id: string }) {
   if (notFound) {
     return (
       <div className="space-y-4">
-        <button onClick={() => router.push('/clients')} className="flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)]"><ChevronLeft size={14} />{p.back}</button>
+        <button onClick={onBack} className="flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)]"><ChevronLeft size={14} />{p.back}</button>
         <div className={`${CARD} p-10 text-center text-sm text-[var(--muted)]`}>{p.notFound}</div>
       </div>
     )
   }
-  if (!data) {
+  // Opened from a link or after a refresh, before the list has it.
+  if (!client) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 profile-in">
         {error && <ErrorBanner message={error} onRetry={load} />}
-        {!error && <div className="text-xs text-[var(--muted)] py-10 text-center">{p.loading}</div>}
+        <div className={`${CARD} p-5 flex gap-5`}>
+          <div className="w-[74px] h-[74px] rounded-2xl animate-pulse bg-[var(--surface2)] shrink-0" />
+          <div className="flex-1 space-y-3 pt-1"><Skel h={20} w="40%" /><Skel h={12} w="70%" /><Skel h={28} /></div>
+        </div>
+        <div className={CARD}><SkelRows rows={6} /></div>
       </div>
     )
   }
 
-  const c = data.client
-  const s = data.stats
+  const c = client
+  const ready = !!data
+  const s = data?.stats ?? {
+    servicesThisYear: 0, servicesTotal: 0, lastService: null, nextService: null, openBalance: 0, overdueBalance: 0, overdueCount: 0,
+  }
+  const act = data ?? { today: '', invoices: [] as InvoiceRow[], estimates: [] as Overview['estimates'], visits: [] as Overview['visits'], portal: null }
   const isCommercial = c.type === 'commercial'
   const typeColor = isCommercial ? '#38d9a9' : 'var(--accent)'
   const statusColor = c.status === 'active' ? '#38d9a9' : '#6b7280'
-  const portal = data.portal
+  const portal = act.portal
   const portalPending = portal ? portal.pendingRequests + portal.pendingChanges : 0
   const fullAddress = [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ')
   const upcoming = services
-    .filter(x => x.date >= data.today && x.status !== 'completed' && x.status !== 'cancelled' && !NOT_VISITS.includes(x.type))
+    .filter(x => x.date >= act.today && x.status !== 'completed' && x.status !== 'cancelled' && !NOT_VISITS.includes(x.type))
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
   const freqLabel = (f: string | null) => f ? (p.frequencies[f] ?? f) : p.none
   const termsLabel = (d: number | null) => d == null ? p.none : d === 0 ? 'Due on Receipt' : `Net ${d}`
 
-  const heroMeta = [
-    { label: p.hero.servicesYear, value: String(s.servicesThisYear) },
-    { label: p.hero.lastService, value: s.lastService ? fmtYmd(s.lastService.date) : p.none },
-    { label: p.hero.nextService, value: s.nextService ? `${fmtYmd(s.nextService.date)} ${fmtTime(s.nextService.time)}` : p.none },
-    { label: p.hero.openBalance, value: money(s.openBalance) },
-    { label: p.hero.overdue, value: money(s.overdueBalance), color: s.overdueBalance > 0 ? '#f87171' : undefined },
+  // Until the activity arrives, the hero uses what the list knows (last and
+  // next service) and shows a placeholder for the rest.
+  const heroMeta: { label: string; value: string | null; color?: string }[] = [
+    { label: p.hero.servicesYear, value: ready ? String(s.servicesThisYear) : null },
+    { label: p.hero.lastService, value: ready ? (s.lastService ? fmtYmd(s.lastService.date) : p.none) : (initial?.lastServiceDate ? fmtYmd(initial.lastServiceDate) : null) },
+    { label: p.hero.nextService, value: ready ? (s.nextService ? `${fmtYmd(s.nextService.date)} ${fmtTime(s.nextService.time)}` : p.none) : (initial?.nextServiceDate ? fmtYmd(initial.nextServiceDate) : null) },
+    { label: p.hero.openBalance, value: ready ? money(s.openBalance) : null },
+    { label: p.hero.overdue, value: ready ? money(s.overdueBalance) : null, color: s.overdueBalance > 0 ? '#f87171' : undefined },
     ...(portal ? [{
       label: p.hero.portal,
       value: portal.users > 0
@@ -539,13 +556,13 @@ export default function ClientProfile({ id }: { id: string }) {
   )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 profile-in">
       {error && <ErrorBanner message={error} onRetry={() => { setError(null); load() }} />}
 
       {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button onClick={() => router.push('/clients')} aria-label={p.back} title={p.back}
+          <button onClick={onBack} aria-label={p.back} title={p.back}
             className="p-1.5 rounded-lg border border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)] transition-all">
             <ChevronLeft size={15} />
           </button>
@@ -592,7 +609,9 @@ export default function ClientProfile({ id }: { id: string }) {
             {heroMeta.map(item => (
               <div key={item.label} className="min-w-0">
                 <div className="text-[9px] font-bold text-[var(--muted)] uppercase tracking-wider">{item.label}</div>
-                <div className="text-xs font-semibold truncate" style={{ color: item.color ?? 'var(--text)' }} title={item.value}>{item.value}</div>
+                {item.value == null
+                  ? <div className="mt-1"><Skel h={12} w="70%" /></div>
+                  : <div className="text-xs font-semibold truncate" style={{ color: item.color ?? 'var(--text)' }} title={item.value}>{item.value}</div>}
               </div>
             ))}
           </div>
@@ -649,31 +668,31 @@ export default function ClientProfile({ id }: { id: string }) {
                   <span className={CARD_TITLE}>{p.sections.upcoming}</span>
                   {upcoming.length > 5 && <button onClick={() => { setSvcFilter('upcoming'); setTab('services') }} className="text-xs font-semibold text-[var(--accent)]">{p.services.filters.all} ({upcoming.length})</button>}
                 </div>
-                {upcoming.length === 0
+                {!ready ? <SkelRows rows={3} /> : upcoming.length === 0
                   ? <div className="p-4 text-xs text-[var(--muted)]">{p.services.empty}</div>
                   : serviceTable(upcoming.slice(0, 5), true)}
               </div>
               <div className={CARD}>
                 <div className={CARD_HEAD}>
                   <span className={CARD_TITLE}>{p.sections.recentInv}</span>
-                  {data.invoices.length > 5 && <button onClick={() => setTab('invoices')} className="text-xs font-semibold text-[var(--accent)]">{p.services.filters.all} ({data.invoices.length})</button>}
+                  {act.invoices.length > 5 && <button onClick={() => setTab('invoices')} className="text-xs font-semibold text-[var(--accent)]">{p.services.filters.all} ({act.invoices.length})</button>}
                 </div>
-                {data.invoices.length === 0
+                {!ready ? <SkelRows rows={3} /> : act.invoices.length === 0
                   ? <div className="p-4 text-xs text-[var(--muted)]">{p.invoices.empty}</div>
-                  : invoiceTable(data.invoices.slice(0, 5), true)}
+                  : invoiceTable(act.invoices.slice(0, 5), true)}
               </div>
             </div>
             <div className="space-y-4">
               <div className={CARD}>
                 <div className={CARD_HEAD}><span className={CARD_TITLE}>{p.sections.attention}</span></div>
-                <div className="p-4 space-y-2">
+                {!ready ? <SkelRows rows={2} /> : <div className="p-4 space-y-2">
                   {attention.length === 0 && <div className="text-xs text-[#38d9a9]">{p.attention.allGood}</div>}
                   {attention.map(a => (
                     a.onClick
                       ? <button key={a.text} onClick={a.onClick} className="flex items-start gap-2 text-xs text-left hover:underline" style={{ color: a.color }}><AlertTriangle size={13} className="shrink-0 mt-px" />{a.text}</button>
                       : <div key={a.text} className="flex items-start gap-2 text-xs" style={{ color: a.color }}><AlertTriangle size={13} className="shrink-0 mt-px" />{a.text}</div>
                   ))}
-                </div>
+                </div>}
               </div>
               <div className={CARD}>
                 <div className={CARD_HEAD}>
@@ -744,7 +763,7 @@ export default function ClientProfile({ id }: { id: string }) {
             <div className="flex items-center gap-2 flex-wrap">
               {(['all', 'upcoming', 'completed', 'cancelled'] as const).map(k => {
                 const n = k === 'all' ? services.length
-                  : k === 'upcoming' ? services.filter(x => x.date >= data.today && x.status !== 'completed' && x.status !== 'cancelled').length
+                  : k === 'upcoming' ? services.filter(x => x.date >= act.today && x.status !== 'completed' && x.status !== 'cancelled').length
                   : services.filter(x => x.status === k).length
                 return (
                   <button key={k} onClick={() => { setSvcFilter(k); setSvcLimit(50) }}
@@ -759,7 +778,7 @@ export default function ClientProfile({ id }: { id: string }) {
               </div>
             </div>
             <div className={CARD}>
-              {filteredServices.length === 0
+              {!ready ? <SkelRows rows={8} /> : filteredServices.length === 0
                 ? <div className="p-6 text-center text-xs text-[var(--muted)]">{p.services.empty}</div>
                 : serviceTable(filteredServices.slice(0, svcLimit))}
             </div>
@@ -780,8 +799,8 @@ export default function ClientProfile({ id }: { id: string }) {
               {[
                 { label: p.hero.openBalance, value: money(s.openBalance) },
                 { label: p.hero.overdue, value: money(s.overdueBalance), color: s.overdueBalance > 0 ? '#f87171' : undefined },
-                { label: p.tabs.invoices, value: String(data.invoices.length) },
-                { label: p.invoices.status.paid, value: String(data.invoices.filter(i => i.status === 'paid').length) },
+                { label: p.tabs.invoices, value: String(act.invoices.length) },
+                { label: p.invoices.status.paid, value: String(act.invoices.filter(i => i.status === 'paid').length) },
               ].map(k => (
                 <div key={k.label} className={`${CARD} p-3`}>
                   <div className="text-[10px] text-[var(--muted)]">{k.label}</div>
@@ -790,7 +809,7 @@ export default function ClientProfile({ id }: { id: string }) {
               ))}
             </div>
             <div className={CARD}>
-              {data.invoices.length === 0 ? <div className="p-6 text-center text-xs text-[var(--muted)]">{p.invoices.empty}</div> : invoiceTable(data.invoices)}
+              {!ready ? <SkelRows rows={6} /> : act.invoices.length === 0 ? <div className="p-6 text-center text-xs text-[var(--muted)]">{p.invoices.empty}</div> : invoiceTable(act.invoices)}
             </div>
           </div>
         )}
@@ -799,7 +818,7 @@ export default function ClientProfile({ id }: { id: string }) {
           <div className="space-y-4">
             <div className={CARD}>
               <div className={CARD_HEAD}><span className={CARD_TITLE}>{p.sections.estimates}</span></div>
-              {data.estimates.length === 0 ? <div className="p-4 text-xs text-[var(--muted)]">{p.estimates.empty}</div> : (
+              {!ready ? <SkelRows rows={3} /> : act.estimates.length === 0 ? <div className="p-4 text-xs text-[var(--muted)]">{p.estimates.empty}</div> : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -813,7 +832,7 @@ export default function ClientProfile({ id }: { id: string }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {data.estimates.map(e => (
+                      {act.estimates.map(e => (
                         <tr key={e.id} className="border-b border-[var(--border)] last:border-0">
                           <td className={`${TD} text-[var(--accent)] font-semibold`}>{e.number}</td>
                           <td className={`${TD} text-[var(--text)]`}>{fmtYmd(e.issueDate)}</td>
@@ -840,9 +859,9 @@ export default function ClientProfile({ id }: { id: string }) {
             </div>
             <div className={CARD}>
               <div className={CARD_HEAD}><span className={CARD_TITLE}>{p.sections.visits}</span></div>
-              {data.visits.length === 0 ? <div className="p-4 text-xs text-[var(--muted)]">{p.estimates.visitsEmpty}</div> : (
+              {!ready ? <SkelRows rows={2} /> : act.visits.length === 0 ? <div className="p-4 text-xs text-[var(--muted)]">{p.estimates.visitsEmpty}</div> : (
                 <div className="divide-y divide-[var(--border)]">
-                  {data.visits.map(v => (
+                  {act.visits.map(v => (
                     <button key={v.id} onClick={() => setOpenVisitId(v.id)} className="w-full flex items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-[var(--surface2)] transition-colors">
                       <span className="text-xs text-[var(--text)]">{fmtYmd(v.date)} <span className="text-[var(--muted)]">{fmtTime(v.time)}</span></span>
                       <Pill color={v.status === 'completed' ? '#38d9a9' : v.status === 'cancelled' ? '#f87171' : '#4f8ef7'}>{p.estimates.visitStatus[v.status] ?? v.status}</Pill>

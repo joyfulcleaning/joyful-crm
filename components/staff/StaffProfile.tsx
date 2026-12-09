@@ -418,7 +418,7 @@ export default function StaffProfile({ member, staff, absences, documents, onDoc
   const pendingCount = absences.filter(a => a.userId === member.id && a.status === 'pending').length
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 profile-in">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button onClick={onBack} aria-label={hr.back} title={hr.back} className="p-1.5 rounded-lg border border-[#2a2f3d] text-[#6b7280] hover:text-[#e8eaf0] transition-all">

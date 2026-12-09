@@ -380,3 +380,11 @@ main :has(> table) {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
+
+/* Client and staff profiles: a short fade as they open over their list. */
+@keyframes profileIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: none; }
+}
+.profile-in { animation: profileIn .18s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .profile-in { animation: none; } }

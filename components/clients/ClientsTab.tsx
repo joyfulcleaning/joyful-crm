@@ -1,14 +1,12 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useRouter } from 'next/navigation'
 import {
   Plus, Search, Building2, Home, Layers, X, LayoutGrid, Table2, List, Rows3,
   ChevronDown, ChevronRight, ChevronUp, Download,
 } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import ClientModal from '@/components/modals/ClientModal'
-import { CLIENT_NAV_KEY } from '@/components/clients/ClientProfile'
 import { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS } from '@/components/modals/ManagementModal'
 import ErrorBanner from '@/components/ErrorBanner'
 import ViewSwitcher, { InlineSelect, relativeDay, usePersistentChoice } from '@/components/ui/ViewSwitcher'
@@ -74,9 +72,16 @@ function StatusDot({ active }: { active: boolean }) {
   return <div className={`w-2 h-2 rounded-full flex-shrink-0 ${active ? 'bg-[#38d9a9]' : 'bg-[var(--muted)]'}`} />
 }
 
-export default function ClientsTab() {
+// `onOpen` shows a client's profile over this list (the page keeps the list
+// mounted, so search, filter, sort and scroll are still there on the way
+// back). `onLoaded` hands the page the records; `reloadSignal` refreshes them
+// after a profile saves.
+export default function ClientsTab({ onOpen, onLoaded, reloadSignal = 0 }: {
+  onOpen?: (client: any, orderIds: string[]) => void
+  onLoaded?: (clients: any[]) => void
+  reloadSignal?: number
+} = {}) {
   const { t } = useI18n()
-  const router = useRouter()
   const v = t.views
   const today = localDateStr()
 
@@ -102,14 +107,14 @@ export default function ClientsTab() {
       .catch((err) => { setLoadError(err.message || t.clientsPage.loadClientsError); setLoading(false) })
   }
 
-  useEffect(() => { loadClients() }, [])
+  useEffect(() => { loadClients() }, [reloadSignal])
+  useEffect(() => { onLoaded?.(clients) }, [clients]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The profile is its own page (/clients/<id>). Its previous / next arrows
-  // walk the list in the order it's on screen, so that order goes along.
+  // The profile's previous / next arrows walk the list in the order it's on
+  // screen, so that order goes along.
   const open = (c: any) => {
     const order = view === 'grouped' ? groups.flatMap(g => g.items) : filtered
-    try { sessionStorage.setItem(CLIENT_NAV_KEY, JSON.stringify(order.map((x: any) => x.id))) } catch {}
-    router.push(`/clients/${c.id}`)
+    onOpen?.(c, order.map((x: any) => x.id))
   }
 
   const typeLabel = (c: any) => c.type === 'commercial' ? t.clientsPage.filterCommercial : t.clientsPage.filterResidential

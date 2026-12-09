@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Plus, Home, Layers, Pencil, Trash2, Users, LayoutGrid, Table2, KeyRound } from 'lucide-react'
 import { useSession } from 'next-auth/react'
 import ClientsTab from '@/components/clients/ClientsTab'
 import PortalTab from '@/components/clients/PortalTab'
+import ClientProfile from '@/components/clients/ClientProfile'
 import ManagementModal, { PRICE_FIELDS } from '@/components/modals/ManagementModal'
 import ConfirmModal from '@/components/modals/ConfirmModal'
 import ErrorBanner from '@/components/ErrorBanner'
@@ -231,6 +232,41 @@ function ManagementTab() {
   )
 }
 
+// ─── Which client's profile is open, kept in the URL ──────────────────────────
+// /clients?client=<id>. Native pushState / replaceState (synced with the Next
+// router) change the address without leaving the page, so the list stays
+// mounted underneath; the browser's back button closes the profile and a
+// refresh or a shared link opens it again.
+function useClientInUrl() {
+  const [clientId, setClientId] = useState<string | null>(null)
+  // True when this page added the profile's history entry, so "back" can
+  // simply step back to the list.
+  const pushed = useRef(false)
+  useEffect(() => {
+    const read = () => setClientId(new URLSearchParams(window.location.search).get('client'))
+    queueMicrotask(read)
+    window.addEventListener('popstate', read)
+    return () => window.removeEventListener('popstate', read)
+  }, [])
+  const url = (id: string | null) => (id ? `/clients?client=${encodeURIComponent(id)}` : '/clients')
+  return {
+    clientId,
+    open(id: string) { window.history.pushState(null, '', url(id)); pushed.current = true; setClientId(id) },
+    swap(id: string) { window.history.replaceState(null, '', url(id)); setClientId(id) },
+    close() {
+      if (pushed.current) { pushed.current = false; window.history.back(); return }
+      window.history.replaceState(null, '', url(null))
+      setClientId(null)
+    },
+  }
+}
+
+// A client as /api/clients lists it: the record plus its service dates.
+type ClientRow = NonNullable<React.ComponentProps<typeof ClientProfile>['initial']>
+
+// The dashboard's scrolling area (see app/(dashboard)/layout.tsx).
+const scroller = () => document.querySelector('main')
+
 // ─── Page ─────────────────────────────────────────────────────────────────────
 export default function ClientsPage() {
   const { t } = useI18n()
@@ -238,8 +274,50 @@ export default function ClientsPage() {
   const { data: session } = useSession()
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
 
+  const profile = useClientInUrl()
+  const [clients, setClients] = useState<ClientRow[]>([])
+  const [navIds, setNavIds] = useState<string[]>([])
+  const [reloadSignal, setReloadSignal] = useState(0)
+  const listScroll = useRef(0)
+  const open = profile.clientId
+
+  // A profile always sits on the Clients tab, whose list stays mounted below it.
+  useEffect(() => { if (open && tab !== 'clients') queueMicrotask(() => setTab('clients')) }, [open, tab])
+
+  // Opening: remember where the list was scrolled and start the profile at the
+  // top. Closing: put the list back where it was.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    const el = scroller()
+    if (open && !wasOpen.current) { if (el) el.scrollTop = 0 }
+    if (!open && wasOpen.current) requestAnimationFrame(() => { const m = scroller(); if (m) m.scrollTop = listScroll.current })
+    wasOpen.current = !!open
+  }, [open])
+
+  function openFromList(client: { id: string }, orderIds: string[]) {
+    listScroll.current = scroller()?.scrollTop ?? 0
+    setNavIds(orderIds)
+    profile.open(client.id)
+  }
+
+  const initial = open ? clients.find(c => c.id === open) ?? null : null
+  // Opened from a link or a refresh: previous / next walk every client by name.
+  const order = navIds.length && open && navIds.includes(open) ? navIds : clients.map(c => c.id)
+
   return (
-    <div className="space-y-4">
+    <>
+    {open && (
+      <ClientProfile
+        key={open}
+        id={open}
+        initial={initial}
+        navIds={order}
+        onBack={profile.close}
+        onSelect={id => { profile.swap(id); scroller()?.scrollTo({ top: 0 }) }}
+        onChanged={() => setReloadSignal(n => n + 1)}
+      />
+    )}
+    <div className={open ? 'hidden' : 'space-y-4'}>
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -283,7 +361,10 @@ export default function ClientsPage() {
         </div>
       </div>
 
-      {tab === 'clients' ? <ClientsTab /> : tab === 'management' ? <ManagementTab /> : <PortalTab />}
+      {tab === 'clients'
+        ? <ClientsTab onOpen={openFromList} onLoaded={setClients} reloadSignal={reloadSignal} />
+        : tab === 'management' ? <ManagementTab /> : <PortalTab />}
     </div>
+    </>
   )
 }
