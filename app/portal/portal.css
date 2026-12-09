@@ -606,7 +606,6 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .dr .tx{flex:1;min-width:0}
 .jp .dr .tx span{display:block}
 .jp .dr .tx .dr-n{color:#8a5d06;font-weight:600;font-size:12.5px}
-@media (max-width:860px){.jp .dayp{display:none}}
 /* Pending change (reschedule / cancellation asked, not answered yet) and cancelled services */
 .jp .ev{text-decoration:none}
 .jp .ev.chg{box-shadow:inset 0 0 0 2px #c9921b}
@@ -622,3 +621,29 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .lbl em.req{color:var(--red)}
 .jp .fld .hint{display:block;font-size:12.5px;color:var(--mute);margin-top:5px}
 .jp .cm-need{font-size:12.5px;font-weight:600;color:var(--mute);margin-right:auto}
+/* Calendar on phones: compact month grid with a dot per service */
+.jp .mcal{display:none}
+@media (max-width:860px){
+.jp .cal-bar .seg{display:none}
+.jp .cal-bar h2{font-size:22px;min-width:0;flex:1}
+.jp .wkw{display:none}
+.jp .mcal{display:block;background:#fff;border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.jp .mcal-h,.jp .mcal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.jp .mcal-h div{padding:9px 0;text-align:center;font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--mute);background:var(--surface);border-bottom:1px solid var(--line)}
+.jp .md{border:0;background:#fff;min-height:54px;padding:6px 0 7px;display:flex;flex-direction:column;align-items:center;gap:5px;border-radius:0;font:inherit;cursor:pointer}
+.jp .md .dn{font-size:14px;font-weight:700;color:var(--ink);width:30px;height:30px;display:grid;place-items:center;border-radius:50%}
+.jp .md.out .dn{color:#c3bdd6}
+.jp .md.past:not(.out){background:#fcfbff}
+.jp .md.today .dn{background:var(--indigo);color:#fff}
+.jp .md.sel .dn{box-shadow:0 0 0 2px var(--indigo)}
+.jp .md.sel.today .dn{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--indigo)}
+.jp .md .dots{display:flex;gap:3px;height:7px;align-items:center}
+.jp .md .dots i{width:7px;height:7px;border-radius:50%;display:block}
+.jp .md .dots b{font-size:10px;line-height:7px;color:var(--mute);font-weight:800}
+.jp .dayp{display:block}
+.jp .dayp .ch{flex-wrap:wrap}
+.jp .dr .dr-t{width:70px;font-size:12px}
+.jp .dr{display:grid;grid-template-columns:70px minmax(0,1fr);column-gap:12px;row-gap:6px;align-items:start}
+.jp .dr .chip{grid-column:2;justify-self:start;font-size:11px;padding:3px 8px}
+.jp .dr .tx b{white-space:normal}
+}

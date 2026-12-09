@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useRef, useState } from 'react'
+import { useRef, useState, type CSSProperties } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import type { PortalStatusKey } from '@/lib/portal/request-status'
@@ -62,6 +62,15 @@ const byDayOrder = (x: CalEvent, y: CalEvent) =>
 const changeText = (c: NonNullable<CalEvent['change']>) => c.kind === 'cancel'
   ? 'Cancellation requested · waiting for Joyful'
   : `Reschedule to ${c.newDate ? fmt(c.newDate, { weekday: 'short', month: 'short', day: 'numeric' }) : 'a new date'} requested · waiting for Joyful`
+// Phone grid: a dot per event. Pale statuses use their text colour, the dark
+// ones (completed / invoiced) their fill.
+const dotStyle = (e: CalEvent): CSSProperties => {
+  const c = COLORS[e.status]
+  const fill = e.status === 'done' || e.status === 'invoiced' ? c.bg : c.color
+  return e.unconfirmed
+    ? { background: '#fff', boxShadow: `inset 0 0 0 1.5px ${fill}` }
+    : { background: fill, boxShadow: e.change ? '0 0 0 1.5px #fff, 0 0 0 3px #c9921b' : undefined }
+}
 const evCls = (e: CalEvent, base: string) =>
   base + (e.unconfirmed ? ' dash' : '') + (e.status === 'cancelled' ? ' can' : '') + (e.change ? ' chg' : '')
 
@@ -111,6 +120,9 @@ export default function PortalCalendar({ events, properties, today, historyDays 
     // Bring the day's list into view when it's below the fold.
     requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
   }
+  // Phone grid: only the weeks this month needs (5 or 6 rows, sometimes 4).
+  const daysInMonth = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  const phoneDays = Array.from({ length: Math.ceil((first.getUTCDay() + daysInMonth) / 7) * 7 }, (_, i) => addDays(mStart, i))
   const dayEvents = byDay[selected] || []
   const dayCancelled = dayEvents.filter(e => e.status === 'cancelled').length
   const dayLive = dayEvents.length - dayCancelled
@@ -196,6 +208,30 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         </div></div>
       )}
 
+      {/* Phone: a compact month grid; tap a day to list it below. */}
+      <div className="mcal">
+        <div className="mcal-h">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <div key={i}>{d}</div>)}</div>
+        <div className="mcal-g">
+          {phoneDays.map(d => {
+            const k = toKey(d)
+            const out = d.getUTCMonth() !== first.getUTCMonth()
+            const evs = byDay[k] || []
+            return (
+              <button key={k} className={'md' + (out ? ' out' : '') + (k < today ? ' past' : '') + (k === today ? ' today' : '') + (k === selected ? ' sel' : '')}
+                aria-pressed={k === selected}
+                aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} item${evs.length === 1 ? '' : 's'}`}
+                onClick={() => pick(k)}>
+                <span className="dn">{d.getUTCDate()}</span>
+                <span className="dots" aria-hidden="true">
+                  {evs.slice(0, 3).map(e => <i key={e.id} style={dotStyle(e)} />)}
+                  {evs.length > 3 && <b>+</b>}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
       <div className="legend">
         <span><i style={{ background: '#dff3ec', boxShadow: 'inset 0 0 0 1.5px #1f6b55' }}></i>Confirmed</span>
         <span><i style={{ background: '#dbeefe' }}></i>In progress</span>
@@ -225,7 +261,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
           <Link className={'row dr' + (e.status === 'cancelled' ? ' can' : '')} key={e.id} href={base + e.href}>
             <span className="dr-t">{e.time || (e.unconfirmed ? 'Time TBD' : '—')}</span>
             <span className="tx">
-              <b>{[e.unit || '—', e.serviceType].join(' · ')}</b>
+              <b>{[e.unit, e.serviceType].filter(Boolean).join(' · ')}</b>
               <span>{[e.propertyName, e.roomSize, e.reference].filter(Boolean).join(' · ')}</span>
               {e.unconfirmed && <span className="dr-n">Not confirmed yet · {e.dateLabel || 'Requested'} date</span>}
               {e.change && <span className="dr-n">↻ {changeText(e.change)}</span>}
