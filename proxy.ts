@@ -70,6 +70,7 @@ export const config = {
     '/analytics/:path*',
     '/export/:path*',
     '/settings/:path*',
+    '/ai-requests/:path*',
     // Portal pages on the CRM's domain (redirected to the subdomain in production).
     '/portal/:path*',
     // Every path on the portal subdomain (static chunks excluded). Must stay a

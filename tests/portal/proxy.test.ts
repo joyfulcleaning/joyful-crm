@@ -41,7 +41,7 @@ describe('proxy on the portal subdomain', () => {
 })
 
 describe('proxy on the CRM / Preview hosts — staff pages behave as before', () => {
-  it.each(['/dashboard', '/calendar', '/map', '/services', '/clients', '/staff', '/finances', '/analytics', '/export', '/settings', '/settings/assistants'])(
+  it.each(['/dashboard', '/calendar', '/map', '/services', '/clients', '/staff', '/finances', '/analytics', '/export', '/settings', '/settings/assistants', '/ai-requests'])(
     '%s without a session → /login?callbackUrl=…',
     async (path) => {
       const res = await proxy(request(CRM, path), event)

@@ -45,11 +45,10 @@ const BYPASS = process.env.VERCEL_AUTOMATION_BYPASS_SECRET
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-const STAFF_PAGES = ['/dashboard', '/calendar', '/map', '/services', '/clients', '/staff', '/finances', '/analytics', '/export', '/settings']
+const STAFF_PAGES = ['/dashboard', '/calendar', '/map', '/services', '/clients', '/staff', '/finances', '/analytics', '/export', '/settings', '/ai-requests']
 
 // Staff API routes that answer 200 to anyone by design. None returns user data.
 const PUBLIC_BY_DESIGN = new Set([
-  '/api/calendar/test.ics', // fake sample feed
   '/api/oauth/authorization-server', // OAuth discovery documents
   '/api/oauth/protected-resource',
   '/api/auth/session', // next-auth: must be {} for a portal user (checked below)
@@ -256,7 +255,7 @@ async function main() {
     }
     // The portal has its own /calendar (Sprint 3): there it is a portal page,
     // so signed-out visitors go to the portal sign-in instead of a 404.
-    for (const p of [...STAFF_PAGES.filter(x => x !== '/calendar'), '/ai-requests', '/login/../dashboard']) {
+    for (const p of [...STAFF_PAGES.filter(x => x !== '/calendar'), '/login/../dashboard']) {
       const res = await hit(PORTAL_BASE + p, { portal: true })
       check(res.status === 404, `${p} → 404`, `got ${res.status}`)
     }

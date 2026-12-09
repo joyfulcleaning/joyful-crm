@@ -85,7 +85,9 @@ export function routeOnPortalHost(pathname: string): PortalHostDecision {
 }
 
 // Staff pages the proxy protects with next-auth on every non-portal host —
-// the exact list middleware.ts protected before the move to proxy.ts.
+// the list middleware.ts protected before the move to proxy.ts, plus
+// /ai-requests (its page shell used to load signed out; its APIs were already
+// protected). Keep in step with the matcher in proxy.ts.
 export const STAFF_PAGE_PREFIXES = [
   '/dashboard',
   '/calendar',
@@ -97,6 +99,7 @@ export const STAFF_PAGE_PREFIXES = [
   '/analytics',
   '/export',
   '/settings',
+  '/ai-requests',
 ] as const
 
 export function isStaffPage(pathname: string): boolean {
