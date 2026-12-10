@@ -113,7 +113,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
   const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
   const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byDayOrder(x, y))
   const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
-  const short = (e: CalEvent) => [e.unit, e.serviceType.replace(' Cleaning', '')].filter(Boolean).join(' · ')
+  const short = (e: CalEvent) => [e.unit, e.serviceType.replace(/ (Cleaning|Unit Turn)$/, '')].filter(Boolean).join(' · ')
   const tooOld = toKey(addDays(fromKey(today), -historyDays))
   const pick = (k: string) => {
     setSelected(k)

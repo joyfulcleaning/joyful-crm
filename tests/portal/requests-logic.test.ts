@@ -4,6 +4,8 @@ import {
   type RequestAction,
 } from '@/lib/portal/request-status'
 import { addDaysYmd, isTime, isYmd, todayYmd } from '@/lib/portal/dates'
+import { calcPrices } from '@/lib/pricing'
+import { deepCleanKind } from '@/lib/service-types'
 import { dateProblem, duplicatesFor, priceModeFor, requestCreateSchema } from '@/lib/portal/requests'
 
 const MGMT = {
@@ -109,7 +111,7 @@ describe('Request a Unit Turn form', () => {
   const valid = {
     submissionId: '7d0a6a52-5b8e-4f43-9a5f-3f3f3f3f3f3f',
     propertyId: 'prop-A',
-    units: [{ unit: '1090-106', roomSize: '2BR', serviceType: 'Move In/Out', requestedDate: '2026-12-20' }],
+    units: [{ unit: '1090-106', roomSize: '2BR', serviceType: 'Touch-Up Cleaning', requestedDate: '2026-12-20' }],
     accessType: 'Keys at leasing office',
   }
 
@@ -121,8 +123,19 @@ describe('Request a Unit Turn form', () => {
   it('bedroom size must be one of the CRM sizes', () => {
     expect(requestCreateSchema.safeParse({ ...valid, units: [{ ...valid.units[0], roomSize: '4BR' }] }).success).toBe(false)
   })
-  it('clients cannot request fee-only service types', () => {
-    for (const t of ['Cancellation Fee', 'Inspection Fee', 'Something else']) {
+  it('offices and model units get their own size, whatever the form sent', () => {
+    const size = (serviceType: string, roomSize: string) => {
+      const r = requestCreateSchema.safeParse({ ...valid, units: [{ ...valid.units[0], serviceType, roomSize }] })
+      return r.success && r.data.units[0].roomSize
+    }
+    expect(size('Office/Amenities', '2BR')).toBe('Office/Amenities')
+    expect(size('Model Unit Cleaning', '2BR')).toBe('Modelo')
+    expect(size('Model Unit Cleaning', 'Modelo')).toBe('Modelo')
+    expect(size('Standard Unit Turn', '2BR')).toBe('2BR')
+    expect(size('Standard Unit Turn', 'Modelo')).toBe(false)
+  })
+  it('clients can only request the portal service types', () => {
+    for (const t of ['Cancellation Fee', 'Inspection Fee', 'Standard Clean', 'Something else']) {
       expect(requestCreateSchema.safeParse({ ...valid, units: [{ ...valid.units[0], serviceType: t }] }).success).toBe(false)
     }
   })
@@ -142,7 +155,31 @@ describe('pricing mode', () => {
     expect(priceModeFor(MGMT, 'Standard Clean', '2BR')).toBe('auto')
     expect(priceModeFor(MGMT, 'Deep Clean', '1BR')).toBe('auto')
     expect(priceModeFor(MGMT, 'Move In/Out', '2BR')).toBe('manual')
+    expect(priceModeFor(MGMT, 'Touch-Up Cleaning', '2BR')).toBe('manual')
+    expect(priceModeFor(MGMT, 'Model Unit Cleaning', 'Modelo')).toBe('manual')
     expect(priceModeFor({ management: null }, 'Standard Clean', '2BR')).toBe('manual')
+  })
+})
+
+describe('portal types are priced like the type they stand for', () => {
+  const client = { management: { priceConditions: {
+    std2BR: { active: true, value: '115' }, deepCleanFee: { active: true, value: '40' },
+    hdcFee: { active: true, value: '80' }, office: { active: true, value: '195' },
+  } } }
+  it.each([
+    ['Standard Unit Turn', '2BR', { base: 115, fee: 0 }],
+    ['Deep Clean Unit Turn', '2BR', { base: 115, fee: 40 }],
+    ['Heavy Deep Clean Unit Turn', '2BR', { base: 115, fee: 80 }],
+    ['Office/Amenities', 'Office/Amenities', { base: 195, fee: 0 }],
+  ])('%s', (type, size, price) => expect(calcPrices(client, type, size)).toEqual(price))
+
+  it('deep cleans count for the crew extra pay', () => {
+    expect(deepCleanKind('Deep Clean Unit Turn')).toBe('deep')
+    expect(deepCleanKind('Heavy Deep Clean Unit Turn')).toBe('heavy')
+    expect(deepCleanKind('Deep Clean')).toBe('deep')
+    expect(deepCleanKind('Heavy Deep Clean')).toBe('heavy')
+    expect(deepCleanKind('Standard Unit Turn')).toBeNull()
+    expect(deepCleanKind(null)).toBeNull()
   })
 })
 

@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
+import { portalRoomSize } from '@/lib/service-types'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 
@@ -28,6 +29,8 @@ export default function NewRequestForm(props: {
   requester: { name: string; role: string | null; email: string; phone: string | null }
   roomSizes: string[]
   serviceTypes: string[]
+  // Service types that set the size themselves (offices, model units).
+  fixedSizes: Record<string, string>
   accessOptions: string[]
   today: string
   maxDate: string
@@ -68,6 +71,11 @@ export default function NewRequestForm(props: {
   useEffect(() => () => previews.forEach(u => u && URL.revokeObjectURL(u)), [previews])
 
   const setRow = (k: string, field: keyof Row, value: string) => setRows(rs => rs.map(r => (r.k === k ? { ...r, [field]: value } : r)))
+  const setType = (k: string, serviceType: string) => setRows(rs => rs.map(r => {
+    if (r.k !== k) return r
+    const wasFixed = r.serviceType in props.fixedSizes
+    return { ...r, serviceType, roomSize: props.fixedSizes[serviceType] ?? (wasFixed ? '' : r.roomSize) }
+  }))
   const bad = (r: Row, f: keyof Row) => tried && !String(r[f]).trim()
   const accessBad = !access || (access === 'Other' && !accessDetail.trim())
   const anyMissing = accessBad || rows.some(r => !r.unit.trim() || !r.roomSize || !r.serviceType || !r.requestedDate)
@@ -222,14 +230,15 @@ export default function NewRequestForm(props: {
               </div>
               <div className={'nf-f' + (bad(r, 'roomSize') ? ' bad' : '')}>
                 <label className="m-lbl">Bedroom size *</label>
-                <select value={r.roomSize} onChange={e => setRow(r.k, 'roomSize', e.target.value)} aria-label={'Bedroom size ' + (i + 1)}>
+                <select value={r.roomSize} disabled={r.serviceType in props.fixedSizes} onChange={e => setRow(r.k, 'roomSize', e.target.value)} aria-label={'Bedroom size ' + (i + 1)}>
                   <option value="">Select…</option>
                   {props.roomSizes.map(x => <option key={x}>{x}</option>)}
+                  {r.roomSize && !props.roomSizes.includes(r.roomSize) && <option value={r.roomSize}>{portalRoomSize(r.roomSize)}</option>}
                 </select>
               </div>
               <div className={'nf-f' + (bad(r, 'serviceType') ? ' bad' : '')}>
                 <label className="m-lbl">Service type *</label>
-                <select value={r.serviceType} onChange={e => setRow(r.k, 'serviceType', e.target.value)} aria-label={'Service ' + (i + 1)}>
+                <select value={r.serviceType} onChange={e => setType(r.k, e.target.value)} aria-label={'Service ' + (i + 1)}>
                   <option value="">Select…</option>
                   {props.serviceTypes.map(x => <option key={x}>{x}</option>)}
                 </select>

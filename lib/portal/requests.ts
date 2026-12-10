@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { calcPrices } from '@/lib/pricing'
-import { PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
+import { FIXED_ROOM_SIZE, PORTAL_SERVICE_TYPES, portalRoomSize, ROOM_SIZES } from '@/lib/service-types'
 import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
 import { UNIT_ACCESS_OPTIONS } from './constants'
@@ -33,11 +33,14 @@ export const requestCreateSchema = z
       .array(
         z.object({
           unit: z.string().trim().min(1, 'Building / unit is required').max(60, 'Building / unit is too long'),
-          roomSize: z.string().refine(v => ROOM_SIZES.includes(v), 'Choose a bedroom size'),
+          roomSize: z.string(),
           serviceType: z.string().refine(v => PORTAL_SERVICE_TYPES.includes(v), 'Choose a service type'),
           requestedDate: z.string().refine(isYmd, 'Choose a date'),
           notes: text(500),
-        }),
+        })
+          // Offices and model units have their own size, whatever the form sent.
+          .transform(u => ({ ...u, roomSize: FIXED_ROOM_SIZE[u.serviceType] ?? u.roomSize }))
+          .refine(u => ROOM_SIZES.includes(u.roomSize) || u.serviceType in FIXED_ROOM_SIZE, { message: 'Choose a bedroom size', path: ['roomSize'] }),
       )
       .min(1, 'Add at least one unit')
       .max(MAX_UNITS_PER_SUBMISSION, `Up to ${MAX_UNITS_PER_SUBMISSION} units per request`),
@@ -237,7 +240,7 @@ function summarize(r: RequestRow): PortalRequestSummary {
     propertyId: r.clientId,
     propertyName: r.client.name,
     unit: r.unit,
-    roomSize: r.roomSize,
+    roomSize: portalRoomSize(r.roomSize),
     serviceType: r.serviceType,
     date,
     dateLabel,

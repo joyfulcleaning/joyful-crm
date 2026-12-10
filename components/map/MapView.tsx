@@ -27,6 +27,10 @@ const TYPE_ICONS: Record<string, string> = {
   'Construction Clean': '🏗️',
   'Airbnb Clean': '🏠',
   'Painting': '🎨',
+  'Standard Unit Turn': '🧹',
+  'Deep Clean Unit Turn': '🪣',
+  'Touch-Up Cleaning': '✨',
+  'Office/Amenities': '🏢',
 }
 
 const DEFAULT_CENTER: [number, number] = [35.0527, -78.8784]

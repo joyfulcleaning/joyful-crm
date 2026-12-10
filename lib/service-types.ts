@@ -7,6 +7,36 @@
 // stored — anything unknown falls back to `cleaning`, which is the business we
 // were before painting.
 
+// What a Client Portal user may pick when requesting a service. These are types
+// of their own: the service, the calendar and the invoice carry this name.
+export const PORTAL_SERVICE_TYPES: string[] = [
+  'Standard Unit Turn',
+  'Deep Clean Unit Turn',
+  'Heavy Deep Clean Unit Turn',
+  'Touch-Up Cleaning',
+  'Office/Amenities',
+  'Model Unit Cleaning',
+]
+
+// The older type each portal type is priced like, for the Management price
+// tables and the deep-clean pay. Types left out here are priced by hand.
+const PRICED_LIKE: Record<string, string> = {
+  'Standard Unit Turn': 'Standard Clean',
+  'Deep Clean Unit Turn': 'Deep Clean',
+  'Heavy Deep Clean Unit Turn': 'Heavy Deep Clean',
+  'Office/Amenities': 'Office Clean',
+}
+
+export function pricedLike(type: string): string {
+  return PRICED_LIKE[type] ?? type
+}
+
+// 'deep' and 'heavy' carry an extra fee for the client and extra pay for the crew.
+export function deepCleanKind(type?: string | null): 'deep' | 'heavy' | null {
+  const t = pricedLike(type ?? '')
+  return t === 'Deep Clean' ? 'deep' : t === 'Heavy Deep Clean' ? 'heavy' : null
+}
+
 export const SERVICE_TYPES = [
   'Standard Clean',
   'Deep Clean',
@@ -24,6 +54,7 @@ export const SERVICE_TYPES = [
   'Monthly Cleaning',
   'Biweekly Cleaning',
   'Weekly Cleaning',
+  ...PORTAL_SERVICE_TYPES,
 ]
 
 // Bedroom size options for a service (Service.roomSize). Shared by the staff
@@ -31,11 +62,17 @@ export const SERVICE_TYPES = [
 // management price tables off these exact strings.
 export const ROOM_SIZES: string[] = ['1BR', '2BR', '3BR', 'Office/Amenities', 'Other']
 
-// Fee-only types a client can't request — they're charged by Joyful, not booked.
-const FEE_ONLY_TYPES = new Set(['Cancellation Fee', 'Inspection Fee'])
+// Portal types whose size isn't a bedroom count, so the client never picks it.
+// 'Modelo' is how staff already size a model unit.
+export const FIXED_ROOM_SIZE: Record<string, string> = {
+  'Office/Amenities': 'Office/Amenities',
+  'Model Unit Cleaning': 'Modelo',
+}
 
-// What a Client Portal user may pick when requesting a service.
-export const PORTAL_SERVICE_TYPES: string[] = SERVICE_TYPES.filter(t => !FEE_ONLY_TYPES.has(t))
+// The portal is in English.
+export function portalRoomSize(roomSize: string): string {
+  return roomSize === 'Modelo' ? 'Model' : roomSize
+}
 
 export type ServiceCategory = 'cleaning' | 'painting'
 

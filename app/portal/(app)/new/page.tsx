@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation'
 import { canAccessClient, getPortalUserFromCookies, primaryClientId } from '@/lib/portal/auth'
 import { getPortalBase } from '@/lib/portal/base'
 import { loadPortalProperties, propertyAddressLine } from '@/lib/portal/properties'
-import { PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
+import { FIXED_ROOM_SIZE, PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 import { UNIT_ACCESS_OPTIONS } from '@/lib/portal/constants'
 import { addDaysYmd, todayYmd } from '@/lib/portal/dates'
 import { MAX_DAYS_AHEAD, MAX_UNITS_PER_SUBMISSION } from '@/lib/portal/requests'
@@ -39,6 +39,7 @@ export default async function NewRequestPage({ searchParams }: Props) {
       requester={{ name: user.name, role: user.role, email: user.email, phone: user.phone }}
       roomSizes={ROOM_SIZES}
       serviceTypes={PORTAL_SERVICE_TYPES}
+      fixedSizes={FIXED_ROOM_SIZE}
       accessOptions={UNIT_ACCESS_OPTIONS}
       today={today}
       maxDate={addDaysYmd(today, MAX_DAYS_AHEAD)}

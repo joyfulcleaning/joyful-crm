@@ -25,6 +25,12 @@ const TYPE_ABBR: Record<string, string> = {
   'Monthly Cleaning':    'MC',
   'Biweekly Cleaning':   'BWC',
   'Weekly Cleaning':     'WC',
+  'Standard Unit Turn':         'SC',
+  'Deep Clean Unit Turn':       'DC',
+  'Heavy Deep Clean Unit Turn': 'HDC',
+  'Touch-Up Cleaning':          'TU',
+  'Office/Amenities':           'OC',
+  'Model Unit Cleaning':        'MU',
 }
 
 const STATUS_LABEL: Record<string, string> = {

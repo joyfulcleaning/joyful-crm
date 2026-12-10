@@ -9,7 +9,7 @@ import StaffGroupPicker from '@/components/StaffGroupPicker'
 import ServiceModal from './ServiceModal'
 import { localDateStr } from '@/lib/local-date'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
-import { SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
+import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind } from '@/lib/service-types'
 
 
 
@@ -328,9 +328,10 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
   // the reminder would go to comes from the clients list this modal loads.
   const canRemind = !!clients.find(c => c.id === data?.clientId)?.email
 
+  const deepKind = deepCleanKind(form?.type)
   const feeLabel =
-    form?.type === 'Deep Clean' ? 'Deep Clean Fee' :
-    form?.type === 'Heavy Deep Clean' ? 'HDC Fee' :
+    deepKind === 'deep' ? 'Deep Clean Fee' :
+    deepKind === 'heavy' ? 'HDC Fee' :
     'Additional Fee'
 
   return (

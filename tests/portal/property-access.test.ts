@@ -85,14 +85,14 @@ describe('GET /api/portal/me', () => {
 })
 
 describe('GET /api/portal/lists', () => {
-  it('uses the CRM lists, without fee-only service types', async () => {
+  it('offers the CRM sizes and the portal service types', async () => {
     const token = addSession(data)
     const body = await (await getLists(req('http://localhost:3000/api/portal/lists', { cookie: `jp_session=${token}` }))).json()
     expect(body.roomSizes).toEqual(['1BR', '2BR', '3BR', 'Office/Amenities', 'Other'])
-    expect(body.serviceTypes).not.toContain('Cancellation Fee')
-    expect(body.serviceTypes).not.toContain('Inspection Fee')
-    expect(body.serviceTypes).toContain('Move In/Out')
-    expect(body.serviceTypes).toHaveLength(14)
+    expect(body.serviceTypes).toEqual([
+      'Standard Unit Turn', 'Deep Clean Unit Turn', 'Heavy Deep Clean Unit Turn',
+      'Touch-Up Cleaning', 'Office/Amenities', 'Model Unit Cleaning',
+    ])
   })
 })
 

@@ -4,7 +4,7 @@ import { requirePortalUser } from '@/lib/portal/auth'
 import { PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 import { UNIT_ACCESS_OPTIONS } from '@/lib/portal/constants'
 
-// Dropdown options for the request form, from the same lists the CRM uses.
+// Dropdown options for the request form.
 export async function GET(request: Request) {
   const guard = await requirePortalUser(request)
   if (guard.response) return guard.response

@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
+import { portalRoomSize } from '@/lib/service-types'
 import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
 import { addDaysYmd, dateToYmd, formatTime, todayYmd, ymdToDate } from './dates'
@@ -80,7 +81,7 @@ function toView(row: ServiceRow, today: string): PortalServiceView {
     time: formatTime(row.serviceTime),
     serviceType: row.type,
     unit: row.unit,
-    roomSize: row.roomSize,
+    roomSize: row.roomSize && portalRoomSize(row.roomSize),
     status,
     statusLabel: PORTAL_STATUS[status].label,
     statusCls: PORTAL_STATUS[status].cls,

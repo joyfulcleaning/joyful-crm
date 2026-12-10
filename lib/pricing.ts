@@ -1,8 +1,14 @@
+import { pricedLike } from './service-types'
+
 // ─── Private Customer management identifier ────────────────────────────────────
 export const PRIVATE_CUSTOMER_NAME = 'Private Customer'
 
 // Types that drive auto-pricing from management conditions
-export const AUTO_PRICE_TYPES = new Set(['Standard Clean', 'Deep Clean', 'Heavy Deep Clean', 'Office Clean'])
+const AUTO_PRICE_TYPES = new Set(['Standard Clean', 'Deep Clean', 'Heavy Deep Clean', 'Office Clean'])
+
+export function isAutoPriced(type: string): boolean {
+  return AUTO_PRICE_TYPES.has(pricedLike(type))
+}
 
 // Maps room size option to the priceConditions key
 export const ROOM_TO_KEY: Record<string, string> = {
@@ -12,7 +18,8 @@ export const ROOM_TO_KEY: Record<string, string> = {
 }
 
 // ─── Price calculation from management conditions ─────────────────────────────
-export function calcPrices(client: any, type: string, roomSize: string) {
+export function calcPrices(client: any, serviceType: string, roomSize: string) {
+  const type = pricedLike(serviceType)
   const conds = client?.management?.priceConditions
   if (!conds) return null
 

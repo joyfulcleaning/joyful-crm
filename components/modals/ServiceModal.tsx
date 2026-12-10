@@ -6,8 +6,8 @@ import { PRIVATE_CUSTOMER_NAME } from './ManagementModal'
 import ClientModal from './ClientModal'
 import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
-import { calcPrices, calcPrivatePrices, AUTO_PRICE_TYPES } from '@/lib/pricing'
-import { SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
+import { calcPrices, calcPrivatePrices, isAutoPriced } from '@/lib/pricing'
+import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind, pricedLike } from '@/lib/service-types'
 
 
 // 30-min slots 7:00 AM – 9:00 PM stored as "HH:mm" (24h)
@@ -311,7 +311,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
     }
 
     // Standard management: room-size based
-    if (!form.roomSize || !AUTO_PRICE_TYPES.has(form.type)) { setPricedFromMgmt(false); return }
+    if (!form.roomSize || !isAutoPriced(form.type)) { setPricedFromMgmt(false); return }
     const result = calcPrices(client, form.type, form.roomSize)
     if (result) {
       setForm(f => ({ ...f, basePrice: result.base.toString() }))
@@ -428,9 +428,10 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
   const pcRef = selectedClient?.priceRef
 
   // Fee label based on type
+  const deepKind = deepCleanKind(form.type)
   const feeLabel =
-    form.type === 'Deep Clean' ? 'Deep Clean Fee' :
-    form.type === 'Heavy Deep Clean' ? 'HDC Fee' :
+    deepKind === 'deep' ? 'Deep Clean Fee' :
+    deepKind === 'heavy' ? 'HDC Fee' :
     'Additional Fee'
 
   return (
@@ -652,7 +653,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
               <div>
                 <label className="text-[10px] text-[var(--muted)] block mb-1">
                   Base Price
-                  {pricedFromMgmt && form.roomSize && form.type !== 'Office Clean' && form.roomSize !== 'Office/Amenities' && (
+                  {pricedFromMgmt && form.roomSize && pricedLike(form.type) !== 'Office Clean' && form.roomSize !== 'Office/Amenities' && (
                     <span className="ml-1 text-[var(--accent)]">({form.roomSize} STD)</span>
                   )}
                 </label>
@@ -695,16 +696,16 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
             </div>
 
             {/* Price breakdown hint for DC/HDC (standard management) */}
-            {pricedFromMgmt && !isPrivateCustomer && (form.type === 'Deep Clean' || form.type === 'Heavy Deep Clean') && form.basePrice && form.additionalFee && (
+            {pricedFromMgmt && !isPrivateCustomer && deepKind && form.basePrice && form.additionalFee && (
               <div className="mt-2 text-[10px] text-[var(--muted)] bg-[rgba(74,63,176,0.06)] border border-[rgba(74,63,176,0.15)] rounded-lg px-3 py-2">
                 Base (STD {form.roomSize}) <span className="text-[var(--text)]">${form.basePrice}</span>
-                {' '}+ {form.type === 'Deep Clean' ? 'Deep Clean' : 'HDC'} Fee <span className="text-[var(--text)]">${form.additionalFee}</span>
+                {' '}+ {deepKind === 'deep' ? 'Deep Clean' : 'HDC'} Fee <span className="text-[var(--text)]">${form.additionalFee}</span>
                 {' '}= <span className="text-[#38d9a9] font-bold">${total.toFixed(2)}</span>
               </div>
             )}
 
             {/* Deep Clean range reference for Private Customer */}
-            {isPrivateCustomer && (form.type === 'Deep Clean' || form.type === 'Heavy Deep Clean') && (pcRef?.deepCleanMin || pcRef?.deepCleanMax) && (
+            {isPrivateCustomer && deepKind && (pcRef?.deepCleanMin || pcRef?.deepCleanMax) && (
               <div className="mt-2 flex items-center gap-1.5 text-[10px] text-[var(--muted)] bg-[rgba(74,63,176,0.06)] border border-[rgba(74,63,176,0.15)] rounded-lg px-3 py-2">
                 <Info size={10} className="text-[var(--accent)] flex-shrink-0" />
                 Deep Clean reference:{' '}

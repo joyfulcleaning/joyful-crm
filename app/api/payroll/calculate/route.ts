@@ -2,9 +2,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
+import { deepCleanKind } from '@/lib/service-types'
 import { ABSENCE_TYPES, DEFAULT_PATTERN, absenceHours, workPatternOf } from '@/lib/staff-absence'
-
-const EXTRA_FEE_TYPES = new Set(['Deep Clean', 'Heavy Deep Clean'])
 
 export async function GET(request: Request) {
   try {
@@ -100,7 +99,7 @@ async function payFor(user: any, fromDate: Date, toDate: Date) {
           if (rs === '1BR') count1BR++
           else if (rs === '2BR') count2BR++
           else if (rs === '3BR') count3BR++
-          if (EXTRA_FEE_TYPES.has(type || '')) countExtra++
+          if (deepCleanKind(type)) countExtra++
         }
 
         const baseAmount =
