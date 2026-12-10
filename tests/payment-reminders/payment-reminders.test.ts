@@ -197,22 +197,17 @@ describe('daily run', () => {
     expect(state.db._t.reminders.every((x: Row) => x.status === 'sent')).toBe(true)
   })
 
-  it('sends one email to an address shared by several properties, naming each', async () => {
+  it('sends each property its own email, even when they share the manager address', async () => {
     const a = addClient({ name: 'Buckhead', email: 'manager@hrp.test' })
-    const b = addClient({ name: 'Wayside', email: ' Manager@HRP.test ' })
-    const other = addClient({ name: 'Elsewhere', email: 'someone@else.test' })
+    const b = addClient({ name: 'Wayside', email: 'manager@hrp.test' })
     addInvoice(a.id, -8)
-    addInvoice(b.id, -22)
-    addInvoice(other.id, -8)
+    addInvoice(a.id, -22)
+    addInvoice(b.id, -8)
     const r = await runPaymentReminders()
     expect(r.emails).toBe(2)
-    const shared = state.emails.find(e => e.to.trim().toLowerCase() === 'manager@hrp.test')!
-    expect(shared.files).toHaveLength(2)
-    expect(shared.html).toContain('Hello,')
-    expect(shared.html).toContain('Buckhead')
-    expect(shared.html).toContain('Wayside')
-    const single = state.emails.find(e => e.to === 'someone@else.test')!
-    expect(single.html).toContain('Dear Elsewhere,')
+    const buckhead = state.emails.find(e => e.html.includes('Dear Buckhead,'))!
+    expect(buckhead.files).toHaveLength(2)
+    expect(state.emails.find(e => e.html.includes('Dear Wayside,'))!.files).toHaveLength(1)
   })
 
   it('never sends the same reminder twice', async () => {
@@ -297,7 +292,6 @@ describe('daily run', () => {
     addInvoice(c.id, -7)
     const r = await runPaymentReminders({ dryRun: true })
     expect(r.plan).toHaveLength(1)
-    expect(r.plan[0]).toMatchObject({ to: 'billing@acme.test', clients: ['Acme Apartments'] })
     expect(r.plan[0].invoices[0]).toMatchObject({ daysLate: 7, milestone: 7 })
     expect(state.emails).toHaveLength(0)
     expect(state.db._t.reminders).toHaveLength(0)

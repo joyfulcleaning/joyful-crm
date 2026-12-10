@@ -12,10 +12,9 @@ import {
 // Payment reminder emails to clients about their unpaid invoices. The
 // schedule and the email itself live in lib/payment-reminders-core.ts; this
 // file reads the invoices, claims each reminder in invoice_reminders before
-// sending it (so no re-run ever sends it twice) and sends one email per
-// address per run — properties that share their manager's email go together —
-// with every invoice due a reminder listed and its PDF attached. The office
-// gets a blind copy at the business email.
+// sending it (so no re-run ever sends it twice) and sends one email per client
+// per run, with every invoice due a reminder listed and its PDF attached.
+// The office gets a blind copy at the business email.
 
 // The global switch in Settings → Invoicing. On unless turned off.
 export const REMINDERS_SETTING = 'inv.reminders.active'
@@ -45,11 +44,10 @@ const INVOICE_SELECT = {
 } satisfies Prisma.InvoiceSelect
 type OpenInvoice = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_SELECT }>
 
-function toReminderInvoice(inv: OpenInvoice, today: string, property?: string): ReminderInvoice {
+function toReminderInvoice(inv: OpenInvoice, today: string): ReminderInvoice {
   const due = dateToYmd(inv.dueDate!)
   return {
     invoiceNumber: inv.invoiceNumber,
-    property,
     periodFrom: inv.periodFrom ? dateToYmd(inv.periodFrom) : null,
     periodTo: inv.periodTo ? dateToYmd(inv.periodTo) : null,
     dueDate: due,
@@ -61,28 +59,16 @@ function toReminderInvoice(inv: OpenInvoice, today: string, property?: string): 
   }
 }
 
-// Builds and sends one reminder email to `to` about `items`, which may span
-// several properties that share that address.
-async function deliver(to: string, items: { inv: OpenInvoice; property: string }[], today: string) {
+// Builds and sends one reminder email about `invoices` (all the same client's).
+async function deliver(clientName: string, to: string, invoices: OpenInvoice[], today: string) {
   const attachments: { filename: string; content: Buffer; contentType: string }[] = []
-  for (const { inv } of items) {
+  for (const inv of invoices) {
     const loaded = await loadInvoicePdfData(inv.id)
     if (!loaded) throw new Error(`Invoice ${inv.invoiceNumber} not found`)
     attachments.push({ filename: `Invoice-${inv.invoiceNumber}.pdf`, content: await generateInvoicePDF(loaded.data), contentType: 'application/pdf' })
   }
-  const properties = [...new Set(items.map(i => i.property))]
-  const several = properties.length > 1
-  const { subject, html } = reminderEmail(
-    several ? null : properties[0],
-    items.map(i => toReminderInvoice(i.inv, today, several ? i.property : undefined)),
-  )
+  const { subject, html } = reminderEmail(clientName, invoices.map(i => toReminderInvoice(i, today)))
   await sendPlainEmail(to, subject, html, { attachments, bcc: await officeBcc() })
-}
-
-// Properties often share their manager's address: one email goes to each
-// address, whatever the case, spacing or order of the addresses in it.
-export function recipientKey(email: string): string {
-  return email.split(/[,;]/).map(a => a.trim().toLowerCase()).filter(Boolean).sort().join(',')
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err)).slice(0, 500)
@@ -119,7 +105,7 @@ export type RunResult = {
   invoices: number
   failed: number
   skippedNoEmail: number
-  plan: { to: string; clients: string[]; invoices: { number: string; client: string; daysLate: number; milestone: number }[] }[]
+  plan: { client: string; to: string; invoices: { number: string; daysLate: number; milestone: number }[] }[]
 }
 
 // The daily run (cron). With dryRun nothing is claimed or sent: it returns
@@ -135,17 +121,14 @@ export async function runPaymentReminders({ dryRun = false, now = new Date() }: 
   })
   const graceSince = new Date(now.getTime() - MANUAL_GRACE_DAYS * 86_400_000)
 
-  // Every invoice with a reminder that has come due and isn't sent yet,
-  // gathered by the address it goes to.
-  type Due = { inv: OpenInvoice; milestone: number; property: string }
-  const byRecipient = new Map<string, { to: string; items: Due[] }>()
   for (const client of clients) {
     const open = await prisma.invoice.findMany({
       where: { ...OPEN_WHERE, clientId: client.id, paymentRemindersOff: false, dueDate: { not: null, lte: ymdToDate(today) } },
       select: INVOICE_SELECT,
       orderBy: { dueDate: 'asc' },
     })
-    const due: Due[] = []
+    // Each invoice with a reminder that has come due and isn't sent yet.
+    const due: { inv: OpenInvoice; milestone: number }[] = []
     for (const inv of open) {
       const m = dueMilestone(daysBetween(dateToYmd(inv.dueDate!), today), client.paymentReminderRepeat)
       if (m == null) continue
@@ -153,52 +136,42 @@ export async function runPaymentReminders({ dryRun = false, now = new Date() }: 
         where: { invoiceId: inv.id, dueDate: inv.dueDate!, milestone: m, OR: [{ status: { in: ['sent', 'sending', 'skipped'] } }, { attempts: { gte: MAX_ATTEMPTS } }] },
         select: { id: true },
       })
-      if (!done) due.push({ inv, milestone: m, property: client.name })
+      if (!done) due.push({ inv, milestone: m })
     }
     if (due.length === 0) continue
 
     const to = client.email?.trim()
-    if (!to || !recipientKey(to)) { result.skippedNoEmail += due.length; continue }
-    const key = recipientKey(to)
-    const group = byRecipient.get(key) ?? { to, items: [] }
-    group.items.push(...due)
-    byRecipient.set(key, group)
-  }
+    if (!to) { result.skippedNoEmail += due.length; continue }
 
-  for (const { to, items } of byRecipient.values()) {
     if (dryRun) {
-      result.plan.push({
-        to,
-        clients: [...new Set(items.map(i => i.property))],
-        invoices: items.map(d => ({ number: d.inv.invoiceNumber, client: d.property, daysLate: daysBetween(dateToYmd(d.inv.dueDate!), today), milestone: d.milestone })),
-      })
+      result.plan.push({ client: client.name, to, invoices: due.map(d => ({ number: d.inv.invoiceNumber, daysLate: daysBetween(dateToYmd(d.inv.dueDate!), today), milestone: d.milestone })) })
       result.emails++
-      result.invoices += items.length
+      result.invoices += due.length
       continue
     }
 
     // Claim each one; a reminder sent by hand in the last few days stands in
     // for the automatic one.
-    const claimed: { inv: OpenInvoice; property: string; rowId: string }[] = []
-    for (const { inv, milestone, property } of items) {
+    const claimed: { inv: OpenInvoice; rowId: string }[] = []
+    for (const { inv, milestone } of due) {
       const manual = await prisma.invoiceReminder.findFirst({
         where: { invoiceId: inv.id, kind: 'manual', status: 'sent', sentAt: { gte: graceSince } },
         select: { id: true },
       })
       if (manual) { await claim(inv, milestone, to, 'skipped'); continue }
       const rowId = await claim(inv, milestone, to)
-      if (rowId) claimed.push({ inv, property, rowId })
+      if (rowId) claimed.push({ inv, rowId })
     }
     if (claimed.length === 0) continue
 
     const ids = claimed.map(c => c.rowId)
     try {
-      await deliver(to, claimed, today)
+      await deliver(client.name, to, claimed.map(c => c.inv), today)
       await prisma.invoiceReminder.updateMany({ where: { id: { in: ids } }, data: { status: 'sent', sentAt: new Date(), batchId: randomUUID() } })
       result.emails++
       result.invoices += claimed.length
     } catch (err) {
-      console.error(`[payment-reminders] ${to}:`, err)
+      console.error(`[payment-reminders] ${client.name}:`, err)
       await prisma.invoiceReminder.updateMany({ where: { id: { in: ids } }, data: { status: 'failed', error: errText(err) } })
       result.failed += claimed.length
     }
@@ -224,7 +197,7 @@ export async function sendManualReminder(invoiceId: string, sentById: string): P
     select: { id: true },
   })
   try {
-    await deliver(to, [{ inv, property: inv.client.name }], todayYmd())
+    await deliver(inv.client.name, to, [inv], todayYmd())
     await prisma.invoiceReminder.update({ where: { id: row.id }, data: { status: 'sent', sentAt: new Date(), batchId: randomUUID() } })
     return { ok: true, to }
   } catch (err) {
