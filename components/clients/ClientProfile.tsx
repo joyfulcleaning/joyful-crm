@@ -8,6 +8,7 @@ import {
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
 import ClientPortalAccess from '@/components/clients/ClientPortalAccess'
+import PaymentReminders from '@/components/clients/PaymentReminders'
 import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
 import InvoiceDetailModal from '@/components/modals/InvoiceDetailModal'
 import EstimateVisitModal from '@/components/modals/EstimateVisitModal'
@@ -345,6 +346,8 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
   const [openInvoice, setOpenInvoice] = useState<InvoiceForModal>(null)
   const [openVisitId, setOpenVisitId] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
+  // Bumped when an invoice was opened and closed, so the reminders card reloads.
+  const [remindersRev, setRemindersRev] = useState(0)
 
   const load = useCallback(async () => {
     try {
@@ -812,6 +815,7 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
             <div className={CARD}>
               {!ready ? <SkelRows rows={6} /> : act.invoices.length === 0 ? <div className="p-6 text-center text-xs text-[var(--muted)]">{p.invoices.empty}</div> : invoiceTable(act.invoices)}
             </div>
+            {data?.isAdmin && <PaymentReminders key={remindersRev} clientId={c.id} onOpenInvoice={openInvoiceById} />}
           </div>
         )}
 
@@ -925,7 +929,9 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
         <ServiceDetailModal service={openService} open onClose={() => setOpenService(null)} onSuccess={() => { setOpenService(null); load() }} />
       )}
       {openInvoice && (
-        <InvoiceDetailModal invoice={openInvoice} open onClose={() => setOpenInvoice(null)} onSuccess={() => { setOpenInvoice(null); load() }} />
+        <InvoiceDetailModal invoice={openInvoice} open
+          onClose={() => { setOpenInvoice(null); setRemindersRev(r => r + 1) }}
+          onSuccess={() => { setOpenInvoice(null); setRemindersRev(r => r + 1); load() }} />
       )}
       {openVisitId && <EstimateVisitModal visitId={openVisitId} onClose={() => setOpenVisitId(null)} onChanged={load} />}
     </div>

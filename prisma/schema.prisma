@@ -443,6 +443,13 @@ model Client {
   // Client Portal: email the property's portal users the day before each
   // service. Off until Joyful turns it on in the client's profile.
   portalReminders      Boolean         @default(false)
+  // Payment reminder emails to the client about its unpaid invoices: on the
+  // due date and the chosen days after it (paymentReminderDays, 0 = the due
+  // date itself), then every paymentReminderRepeat days until paid when set.
+  // Off until Joyful turns it on in the client's profile.
+  paymentReminders      Boolean         @default(false)
+  paymentReminderDays   Int[]           @default([0, 7, 14])
+  paymentReminderRepeat Int?
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   management     Management? @relation(fields: [managementId], references: [id])
@@ -607,6 +614,7 @@ model Invoice {
   items             InvoiceItem[]
   payments          InvoicePayment[]                                  // ── NUEVO
   estimates         Estimate[]
+  reminders         InvoiceReminder[]
 
   @@map("invoices")
 }
@@ -1356,4 +1364,33 @@ model PortalReminder {
 
   @@unique([serviceId, serviceDate])
   @@map("portal_reminders")
+}
+
+// Payment reminder emails sent to a client about one invoice (lib/payment-
+// reminders.ts). An automatic reminder is claimed here before it is sent —
+// one per invoice, due date and milestone (days after the due date) — so a
+// re-run never sends it twice, and moving the due date re-arms it. Manual
+// reminders ("Send reminder now") have no milestone. Invoices reminded in the
+// same email share a batchId.
+model InvoiceReminder {
+  id        String    @id @default(uuid())
+  invoiceId String
+  clientId  String
+  dueDate   DateTime  @db.Date
+  milestone Int?
+  kind      String    @default("auto")    // auto | manual
+  channel   String    @default("email")
+  status    String    @default("sending") // sending | sent | failed | skipped
+  toEmail   String?
+  batchId   String?
+  error     String?
+  attempts  Int       @default(1)
+  sentById  String?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+  invoice   Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([invoiceId, dueDate, milestone])
+  @@index([clientId, createdAt])
+  @@map("invoice_reminders")
 }

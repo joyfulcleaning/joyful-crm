@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { X, Pencil, Save, FileText } from 'lucide-react'
 import SelectWithAdd from '@/components/ui/SelectWithAdd'
+import { InvoiceReminders } from '@/components/clients/PaymentReminders'
 
 const PAYMENT_METHODS = ['cash', 'zelle', 'venmo', 'paypal', 'cashapp', 'check', 'ach', 'card', 'credit_card', 'eft']
 
@@ -387,6 +388,9 @@ export default function InvoiceDetailModal({ invoice, open, onClose, onSuccess }
               )}
             </div>
           )}
+
+          {/* Payment reminders to the client (admins only) */}
+          {!editing && <InvoiceReminders key={`${localInvoice.id}-${localInvoice.status}`} invoiceId={localInvoice.id} />}
         </div>
 
         {/* Footer */}

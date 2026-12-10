@@ -9,6 +9,10 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/cron/payment-reminders",
+      "schedule": "0 14 * * *"
+    },
+    {
       "path": "/api/cron/send-service-reminders",
       "schedule": "0 13 * * *"
     },

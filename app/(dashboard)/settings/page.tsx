@@ -42,6 +42,9 @@ const DEFAULTS: Record<string, string> = {
   // in one place if the processor's cut ever changes.
   'inv.cardFeeRate': '3',
   'inv.autoSend':    'false',
+  // Global switch for the payment reminder emails (lib/payment-reminders.ts);
+  // each client also has its own in the profile.
+  'inv.reminders.active': 'true',
   'inv.footer':      'Thank you for choosing Joyful Cleaning Services Corp.! We appreciate your business.',
   'inv.methods':     'cash,zelle,venmo,check',
   'inv.pay.zelleHandle':  '@joyfulcleaningservices',
@@ -611,6 +614,13 @@ export default function SettingsPage() {
                   <div>
                     <div className="text-xs text-[#e8eaf0]">{t.settings.invoicing.autoSend}</div>
                     <div className="text-[10px] text-[#6b7280]">{t.settings.invoicing.autoSendDesc}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 pt-5 col-span-2">
+                  <Toggle k="inv.reminders.active" />
+                  <div>
+                    <div className="text-xs text-[#e8eaf0]">{t.settings.invoicing.remindersActive}</div>
+                    <div className="text-[10px] text-[#6b7280]">{t.settings.invoicing.remindersActiveDesc}</div>
                   </div>
                 </div>
               </div>
