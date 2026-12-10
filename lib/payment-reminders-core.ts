@@ -65,6 +65,8 @@ export function nextMilestone(daysLate: number, repeat: number | null): number |
 
 export type ReminderInvoice = {
   invoiceNumber: string
+  // The property, shown when one email covers several that share an address.
+  property?: string
   periodFrom: string | null // YYYY-MM-DD
   periodTo: string | null
   dueDate: string           // YYYY-MM-DD
@@ -90,7 +92,9 @@ function payLinks(inv: ReminderInvoice) {
   return { stripe: inv.paymentLinkStripe || null, square: inv.paymentLinkSquare || null }
 }
 
-export function reminderEmail(clientName: string, invoices: ReminderInvoice[]): { subject: string; html: string } {
+// `clientName` is null when the invoices belong to several properties that
+// share one address; each invoice then carries its property.
+export function reminderEmail(clientName: string | null, invoices: ReminderInvoice[]): { subject: string; html: string } {
   const one = invoices.length === 1
   const allDueToday = invoices.every(i => i.daysLate === 0)
   const nonePastDue = invoices.every(i => i.daysLate <= 0)
@@ -118,6 +122,7 @@ export function reminderEmail(clientName: string, invoices: ReminderInvoice[]): 
     return `
           <tr style="border-bottom:1px solid #f3f4f6;">
             <td style="padding:8px 0;vertical-align:top;">
+              ${inv.property ? `<div style="font-weight:700;color:#111827;margin-bottom:2px">${esc(inv.property)}</div>` : ''}
               <div style="font-weight:600;color:#4f8ef7;font-family:monospace">${esc(inv.invoiceNumber)}</div>
               <div style="font-size:11px;color:#6b7280;margin-top:2px">${period}</div>
               ${links ? `<div style="font-size:11px;margin-top:4px">${links}</div>` : ''}
@@ -150,7 +155,7 @@ export function reminderEmail(clientName: string, invoices: ReminderInvoice[]): 
       <div style="font-size:24px;font-weight:700;color:#ffffff;">Joyful Cleaning Services</div>
     </div>
     <div style="padding:32px;">
-      <p style="font-size:15px;font-weight:600;color:#111827;margin-bottom:16px;">Dear ${esc(clientName)},</p>
+      <p style="font-size:15px;font-weight:600;color:#111827;margin-bottom:16px;">${clientName ? `Dear ${esc(clientName)},` : 'Hello,'}</p>
       <p style="font-size:13px;color:#374151;line-height:1.7;margin-bottom:16px;">
         We hope you're doing well. ${intro}
       </p>
