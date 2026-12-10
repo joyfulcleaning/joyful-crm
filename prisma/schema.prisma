@@ -443,13 +443,12 @@ model Client {
   // Client Portal: email the property's portal users the day before each
   // service. Off until Joyful turns it on in the client's profile.
   portalReminders      Boolean         @default(false)
-  // Payment reminder emails to the client about its unpaid invoices: on the
-  // due date and the chosen days after it (paymentReminderDays, 0 = the due
-  // date itself), then every paymentReminderRepeat days until paid when set.
+  // Payment reminder emails to the client about its unpaid invoices: the
+  // first on the invoice's due date (set by its Net terms), then every
+  // paymentReminderRepeat days until paid (null = only the first).
   // Off until Joyful turns it on in the client's profile.
   paymentReminders      Boolean         @default(false)
-  paymentReminderDays   Int[]           @default([0, 7, 14])
-  paymentReminderRepeat Int?
+  paymentReminderRepeat Int?            @default(7)
   createdAt      DateTime    @default(now())
   updatedAt      DateTime    @updatedAt
   management     Management? @relation(fields: [managementId], references: [id])
@@ -605,6 +604,8 @@ model Invoice {
   dueDate           DateTime?        @db.Date
   paidAt            DateTime?
   emailSentAt       DateTime?                                         // ── NUEVO
+  // Stops the client's automatic payment reminders for this invoice only.
+  paymentRemindersOff Boolean        @default(false)
   notes             String?
   createdById       String
   issuedAt          DateTime         @default(now())

@@ -27,9 +27,9 @@ vi.mock('@prisma/client', async () => {
 })
 
 import {
-  addDays, dueMilestone, nextMilestone, normalizeDays, normalizeRepeat, reminderEmail, todayYmd, ymdToDate,
+  addDays, dueMilestone, nextMilestone, normalizeRepeat, reminderEmail, todayYmd, ymdToDate,
 } from '@/lib/payment-reminders-core'
-import { clientReminderOverview, runPaymentReminders, sendManualReminder } from '@/lib/payment-reminders'
+import { clientReminderOverview, runPaymentReminders, sendManualReminder, setInvoicePaused } from '@/lib/payment-reminders'
 
 type Row = Record<string, any>
 const today = todayYmd()
@@ -46,6 +46,7 @@ function matches(row: Row, where: Row = {}): boolean {
         const cmp = (a: any) => (a instanceof Date ? a.getTime() : typeof a === 'object' && a !== null ? Number(a) : a)
         if (op === 'in') return x.includes(v)
         if (op === 'not') return x === null ? v != null : v !== x
+        if (op === 'equals') return v === x
         if (op === 'gt') return v != null && cmp(v) > cmp(x)
         if (op === 'gte') return v != null && cmp(v) >= cmp(x)
         if (op === 'lt') return v != null && cmp(v) < cmp(x)
@@ -85,6 +86,7 @@ function makeDb() {
         const c = t.clients.find(x => x.id === inv.clientId)
         return { ...inv, client: c }
       },
+      update: async ({ where, data }: any) => { const i = t.invoices.find(x => x.id === where.id)!; applyData(i, data); return i },
     },
     invoiceReminder: {
       create: async ({ data }: any) => {
@@ -109,7 +111,7 @@ function makeDb() {
 }
 
 function addClient(over: Row = {}) {
-  const c = { id: `c${++seq}`, name: 'Acme Apartments', email: 'billing@acme.test', paymentReminders: true, paymentReminderDays: [0, 7, 14], paymentReminderRepeat: null, ...over }
+  const c = { id: `c${++seq}`, name: 'Acme Apartments', email: 'billing@acme.test', paymentReminders: true, paymentReminderRepeat: 7, ...over }
   state.db._t.clients.push(c)
   return c
 }
@@ -118,7 +120,7 @@ function addInvoice(clientId: string, dueInDays: number, over: Row = {}) {
   const inv = {
     id: `i${n}`, invoiceNumber: `INV-${n}`, clientId, status: dueInDays < 0 ? 'overdue' : 'sent', dueDate: day(dueInDays),
     periodFrom: day(dueInDays - 30), periodTo: day(dueInDays - 15), total: 200, balanceDue: 200,
-    paymentLinkStripe: 'https://pay.stripe.test/x', paymentLinkSquare: null, paymentLinkVisible: true, ...over,
+    paymentLinkStripe: 'https://pay.stripe.test/x', paymentLinkSquare: null, paymentLinkVisible: true, paymentRemindersOff: false, ...over,
   }
   state.db._t.invoices.push(inv)
   return inv
@@ -133,32 +135,25 @@ beforeEach(() => {
 
 // ─── The schedule ────────────────────────────────────────────────────────────
 describe('schedule', () => {
-  it('sends on the due date and the chosen days after it', () => {
-    expect(dueMilestone(-1, [0, 7, 14], null)).toBeNull()
-    expect(dueMilestone(0, [0, 7, 14], null)).toBe(0)
-    expect(dueMilestone(6, [0, 7, 14], null)).toBe(0)
-    expect(dueMilestone(7, [0, 7, 14], null)).toBe(7)
-    expect(dueMilestone(40, [0, 7, 14], null)).toBe(14)
-  })
-  it('repeats after the last day when asked', () => {
-    expect(dueMilestone(27, [0, 7, 14], 14)).toBe(14)
-    expect(dueMilestone(28, [0, 7, 14], 14)).toBe(28)
-    expect(dueMilestone(45, [0, 7, 14], 14)).toBe(42)
-    expect(dueMilestone(13, [], 7)).toBe(7)
-    expect(dueMilestone(3, [], 7)).toBeNull()
+  it('sends the first on the due date, then every N days', () => {
+    expect(dueMilestone(-1, 7)).toBeNull()
+    expect(dueMilestone(0, 7)).toBe(0)
+    expect(dueMilestone(6, 7)).toBe(0)
+    expect(dueMilestone(7, 7)).toBe(7)
+    expect(dueMilestone(20, 7)).toBe(14)
+    expect(dueMilestone(16, 5)).toBe(15)
+    expect(dueMilestone(40, null)).toBe(0)
   })
   it('knows the next one', () => {
-    expect(nextMilestone(-5, [0, 7, 14], null)).toBe(0)
-    expect(nextMilestone(3, [0, 7, 14], null)).toBe(7)
-    expect(nextMilestone(14, [0, 7, 14], null)).toBeNull()
-    expect(nextMilestone(14, [0, 7, 14], 14)).toBe(28)
-    expect(nextMilestone(30, [0, 7, 14], 14)).toBe(42)
-    expect(nextMilestone(-3, [], 7)).toBe(7)
+    expect(nextMilestone(-5, 7)).toBe(0)
+    expect(nextMilestone(0, 3)).toBe(3)
+    expect(nextMilestone(8, 7)).toBe(14)
+    expect(nextMilestone(0, null)).toBeNull()
   })
-  it('only keeps the offered options', () => {
-    expect(normalizeDays([14, 0, 7, 7, 3, 'x'])).toEqual([0, 7, 14])
-    expect(normalizeRepeat(14)).toBe(14)
-    expect(normalizeRepeat(5)).toBeNull()
+  it('only keeps the offered repeats', () => {
+    for (const n of [3, 5, 7, 10, 15]) expect(normalizeRepeat(n)).toBe(n)
+    expect(normalizeRepeat(14)).toBeNull()
+    expect(normalizeRepeat('')).toBeNull()
     expect(normalizeRepeat(null)).toBeNull()
   })
 })
@@ -188,9 +183,9 @@ describe('email', () => {
 describe('daily run', () => {
   it('sends one email per client with every invoice due, PDFs attached, office in BCC', async () => {
     const c = addClient()
-    addInvoice(c.id, -7)            // 7 days late → milestone 7
-    addInvoice(c.id, 0)             // due today → milestone 0
-    addInvoice(c.id, -3)            // 3 late → milestone 0 (not sent yet)
+    addInvoice(c.id, -7)            // 7 days late → reminder 7
+    addInvoice(c.id, 0)             // due today → reminder 0
+    addInvoice(c.id, -3)            // 3 late → reminder 0 (not sent yet)
     addInvoice(c.id, 5)             // not due yet
     const r = await runPaymentReminders()
     expect(r.emails).toBe(1)
@@ -212,12 +207,12 @@ describe('daily run', () => {
   })
 
   it('catches up with one email, not one per missed day', async () => {
-    const c = addClient({ paymentReminderDays: [0, 7, 14, 30] })
+    const c = addClient({ paymentReminderRepeat: 7 })
     addInvoice(c.id, -20)
     await runPaymentReminders()
     expect(state.emails).toHaveLength(1)
     expect(state.db._t.reminders.map((x: Row) => x.milestone)).toEqual([14])
-    // Nothing more until day 30.
+    // Nothing more until day 21.
     expect((await runPaymentReminders()).emails).toBe(0)
   })
 
@@ -230,6 +225,24 @@ describe('daily run', () => {
     addInvoice(on.id, -7, { balanceDue: 0 })
     expect((await runPaymentReminders()).emails).toBe(0)
     expect(state.emails).toHaveLength(0)
+  })
+
+  it('skips an invoice paused on its own, and picks it up again when resumed', async () => {
+    const c = addClient()
+    const inv = addInvoice(c.id, -7)
+    await setInvoicePaused(inv.id, true)
+    expect((await runPaymentReminders()).emails).toBe(0)
+    const o = await clientReminderOverview(c.id)
+    expect(o!.invoices[0]).toMatchObject({ paused: true, dueNow: null, nextDate: null })
+    await setInvoicePaused(inv.id, false)
+    expect((await runPaymentReminders()).emails).toBe(1)
+  })
+
+  it('without a repeat, sends only the one on the due date', async () => {
+    const c = addClient({ paymentReminderRepeat: null })
+    addInvoice(c.id, -10)
+    await runPaymentReminders()
+    expect(state.db._t.reminders.map((x: Row) => x.milestone)).toEqual([0])
   })
 
   it('does nothing while paused in Settings', async () => {
@@ -299,7 +312,7 @@ describe('by hand and overview', () => {
     const o = await clientReminderOverview(c.id)
     expect(o!.bcc).toBe('office@joyful.test')
     const [late, notYet] = o!.invoices
-    expect(late).toMatchObject({ daysLate: 7, dueNow: 7, nextMilestone: 14, nextDate: addDays(today, 7) })
+    expect(late).toMatchObject({ daysLate: 7, dueNow: 7, nextMilestone: 14, nextDate: addDays(today, 7), paused: false })
     expect(notYet).toMatchObject({ daysLate: -3, dueNow: null, nextMilestone: 0, nextDate: addDays(today, 3) })
   })
 })

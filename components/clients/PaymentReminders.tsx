@@ -4,23 +4,23 @@ import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, BellRing, ExternalLink, Mail } from 'lucide-react'
 import { useI18n } from '@/lib/i18n'
 import { fetchJsonOrThrow } from '@/lib/fetchJson'
-import { REMINDER_DAY_OPTIONS, REPEAT_OPTIONS } from '@/lib/payment-reminders-core'
+import { REPEAT_OPTIONS } from '@/lib/payment-reminders-core'
 
 // The client's payment reminder emails, in the Invoices tab of the profile:
-// on/off, which days, the repeat, what the next runs would send and what was
-// sent. Each change saves at once. Turning reminders on (or adding a day) when
-// invoices already have a reminder due asks first, because the next run will
-// email the client about them.
+// on/off, the repeat after the one on the due date, each unpaid invoice with
+// its next reminder (and a pause for that invoice alone), and what was sent.
+// Each change saves at once. A change that makes the next run email the
+// client about invoices already due asks first.
 
 const CARD = 'bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-hidden'
 const CARD_HEAD = 'px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-3'
 const TH = 'text-left text-[10px] font-bold uppercase tracking-wider px-3 py-2 text-[var(--muted)] whitespace-nowrap'
 const TD = 'px-3 py-2 text-xs whitespace-nowrap'
 
-type Scheduled = { id: string; invoiceNumber: string; dueDate: string; daysLate: number; balance: number; dueNow: number | null; nextMilestone: number | null; nextDate: string | null }
+type Scheduled = { id: string; invoiceNumber: string; dueDate: string; daysLate: number; balance: number; paused: boolean; dueNow: number | null; nextMilestone: number | null; nextDate: string | null }
 type HistoryRow = { id: string; invoiceId: string; invoiceNumber: string; kind: string; status: string; milestone: number | null; toEmail: string | null; error: string | null; createdAt: string; sentAt: string | null; sentBy: string | null }
 type Overview = {
-  clientId: string; email: string | null; enabled: boolean; days: number[]; repeat: number | null
+  clientId: string; email: string | null; enabled: boolean; repeat: number | null
   globalActive: boolean; bcc: string | null; invoices: Scheduled[]; history: HistoryRow[]
 }
 
@@ -54,25 +54,22 @@ export default function PaymentReminders({ clientId, onOpenInvoice }: { clientId
 
   useEffect(() => { queueMicrotask(load) }, [load])
 
-  // How many invoices the next run would email about under a schedule.
-  async function dueNowUnder(days: number[], repeat: number | null) {
-    const q = new URLSearchParams({ days: days.join(','), ...(repeat ? { repeat: String(repeat) } : {}) })
-    const res: { invoices: Scheduled[] } = await fetchJsonOrThrow(`/api/clients/${clientId}/payment-reminders?${q}`)
+  // How many invoices the next run would email about under a repeat.
+  async function dueNowUnder(repeat: number | null) {
+    const res: { invoices: Scheduled[] } = await fetchJsonOrThrow(`/api/clients/${clientId}/payment-reminders?repeat=${repeat ?? ''}`)
     return res.invoices.filter(i => i.dueNow != null).length
   }
 
-  async function save(change: { enabled?: boolean; days?: number[]; repeat?: number | null }) {
+  async function save(change: { enabled?: boolean; repeat?: number | null }) {
     if (!data) return
     const enabled = change.enabled ?? data.enabled
-    const days = change.days ?? data.days
     const repeat = change.repeat !== undefined ? change.repeat : data.repeat
-    if (enabled && days.length === 0 && !repeat) { setError(R.atLeastOne); return }
     setBusy(true); setError(null)
     try {
       // Ask before a change that makes the next run email the client.
       if (enabled && data.email) {
         const before = data.enabled ? data.invoices.filter(i => i.dueNow != null).length : 0
-        const after = await dueNowUnder(days, repeat)
+        const after = await dueNowUnder(repeat)
         if (after > before && !confirm(R.confirmOn(after, data.email))) return
       }
       setData(await fetchJsonOrThrow(`/api/clients/${clientId}/payment-reminders`, {
@@ -98,8 +95,27 @@ export default function PaymentReminders({ clientId, onOpenInvoice }: { clientId
     )
   }
 
+  // Stops or resumes the reminders of one invoice. Resuming one that is
+  // already due asks first: the next run would email about it.
+  async function setPaused(inv: Scheduled, paused: boolean) {
+    if (!data) return
+    if (!paused && data.enabled && data.email && inv.daysLate >= 0 && !confirm(R.confirmResume(inv.invoiceNumber, data.email))) return
+    setBusy(true); setError(null)
+    try {
+      await fetchJsonOrThrow(`/api/invoices/${inv.id}/reminders`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused }),
+      })
+      await load()
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : R.saveError)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const on = data.enabled
-  const toggleDay = (d: number) => save({ days: data.days.includes(d) ? data.days.filter(x => x !== d) : [...data.days, d].sort((a, b) => a - b) })
 
   return (
     <div className={CARD}>
@@ -122,20 +138,11 @@ export default function PaymentReminders({ clientId, onOpenInvoice }: { clientId
         {on && !data.globalActive && <Note color="#f59e0b">{R.paused}</Note>}
         {error && <Note color="#f87171">{error}</Note>}
 
-        <div className={`grid gap-4 sm:grid-cols-[1fr_auto] ${on ? '' : 'opacity-60'}`}>
+        <div className={`grid gap-4 sm:grid-cols-[1fr_auto] items-end ${on ? '' : 'opacity-60'}`}>
           <div>
-            <div className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider mb-1.5">{R.sendOn}</div>
-            <div className="flex flex-wrap gap-2">
-              {REMINDER_DAY_OPTIONS.map(d => {
-                const picked = data.days.includes(d)
-                return (
-                  <button key={d} type="button" disabled={busy} onClick={() => toggleDay(d)} aria-pressed={picked}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all disabled:opacity-60 ${picked ? 'border-[var(--accent)] text-[var(--accent)] bg-[rgba(74,63,176,0.12)]' : 'border-[var(--border)] text-[var(--muted)] hover:text-[var(--text)]'}`}>
-                    {picked ? '✓ ' : ''}{R.day(d)}
-                  </button>
-                )
-              })}
-            </div>
+            <div className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider mb-1.5">{R.first}</div>
+            <div className="text-xs text-[var(--text)]">{R.firstOnDue}</div>
+            <div className="text-[11px] text-[var(--muted)] mt-0.5">{R.firstOnDueHint}</div>
           </div>
           <div>
             <div className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider mb-1.5">{R.repeat}</div>
@@ -183,10 +190,19 @@ export default function PaymentReminders({ clientId, onOpenInvoice }: { clientId
                     </td>
                     <td className={`${TD} text-right font-semibold text-[var(--text)]`}>{money(i.balance)}</td>
                     <td className={TD}>
-                      {!on ? <span className="text-[var(--muted)]">{R.off}</span>
-                        : i.dueNow != null ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[rgba(245,158,11,0.15)] text-[#f59e0b]">{R.dueNow}</span>
-                        : i.nextDate ? <span className="text-[var(--text)]">{R.nextOn(fmtYmd(i.nextDate))} <span className="text-[var(--muted)]">· {R.milestone(i.nextMilestone)}</span></span>
-                        : <span className="text-[var(--muted)]">{R.noneLeft}</span>}
+                      <div className="flex items-center justify-between gap-3">
+                        {!on ? <span className="text-[var(--muted)]">{R.off}</span>
+                          : i.paused ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[rgba(107,114,128,0.18)] text-[#9ca3af]">{R.pausedInvoice}</span>
+                          : i.dueNow != null ? <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[rgba(245,158,11,0.15)] text-[#f59e0b]">{R.dueNow}</span>
+                          : i.nextDate ? <span className="text-[var(--text)]">{R.nextOn(fmtYmd(i.nextDate))} <span className="text-[var(--muted)]">· {R.milestone(i.nextMilestone)}</span></span>
+                          : <span className="text-[var(--muted)]">{R.noneLeft}</span>}
+                        {on && (
+                          <button type="button" disabled={busy} onClick={e => { e.stopPropagation(); setPaused(i, !i.paused) }}
+                            className="text-[11px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-50">
+                            {i.paused ? R.resume : R.pause}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -245,7 +261,7 @@ export function ReminderHistory({ rows, showInvoice = false }: { rows: HistoryRo
 
 // ─── In the invoice ─────────────────────────────────────────────────────────
 type InvoiceOverview = {
-  invoiceId: string; canSend: boolean; email: string | null; clientEnabled: boolean; globalActive: boolean
+  invoiceId: string; canSend: boolean; email: string | null; clientEnabled: boolean; paused: boolean; globalActive: boolean
   schedule: Scheduled | null; history: HistoryRow[]
 }
 
@@ -282,9 +298,27 @@ export function InvoiceReminders({ invoiceId }: { invoiceId: string }) {
     }
   }
 
+  async function setPaused(paused: boolean) {
+    if (!data) return
+    const s = data.schedule
+    if (!paused && data.email && s && s.daysLate >= 0 && !confirm(R.confirmResume(s.invoiceNumber, data.email))) return
+    setSending(true); setMessage(null)
+    try {
+      setData(await fetchJsonOrThrow(`/api/invoices/${invoiceId}/reminders`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paused }),
+      }))
+    } catch (err) {
+      setMessage({ ok: false, text: err instanceof Error && err.message ? err.message : R.saveError })
+    } finally {
+      setSending(false)
+    }
+  }
+
   if (!data) return null
   const s = data.schedule
-  const next = !data.clientEnabled || !s ? null
+  const next = !data.clientEnabled || !s || data.paused ? null
     : s.dueNow != null ? R.dueNow
     : s.nextDate ? `${R.nextOn(fmtYmd(s.nextDate))} · ${R.milestone(s.nextMilestone)}`
     : R.noneLeft
@@ -302,7 +336,15 @@ export function InvoiceReminders({ invoiceId }: { invoiceId: string }) {
       </div>
       <div className="bg-[#1e2330] rounded-xl overflow-hidden">
         <div className="px-4 py-2.5 text-[11px] text-[var(--muted)] space-y-1">
-          <div>{data.clientEnabled ? R.autoOn : R.autoOff}{next ? ` ${next}.` : ''}</div>
+          <div className="flex items-center justify-between gap-3">
+            <span>{!data.clientEnabled ? R.autoOff : data.paused ? R.autoPausedInvoice : R.autoOn}{next ? ` ${next}.` : ''}</span>
+            {data.clientEnabled && (
+              <button type="button" disabled={sending} onClick={() => setPaused(!data.paused)}
+                className="shrink-0 text-[11px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-50">
+                {data.paused ? R.resume : R.pause}
+              </button>
+            )}
+          </div>
           {data.clientEnabled && !data.globalActive && <div className="text-[#f59e0b]">{R.paused}</div>}
           {!data.canSend && <div>{R.cannotSend}</div>}
           {message && <div className={message.ok ? 'text-[#38d9a9]' : 'text-[#f87171]'}>{message.text}</div>}

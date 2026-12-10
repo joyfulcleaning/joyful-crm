@@ -1,18 +1,16 @@
 // Payment reminders: the schedule and the email, with no database access so
 // they can be tested on their own. lib/payment-reminders.ts does the rest.
 //
-// A client with reminders on is emailed about each unpaid invoice on the
-// chosen days relative to its due date — 0 is the due date itself, 7 is a
-// week after — and, when a repeat is set, every `repeat` days after the last
-// of those until the invoice is paid. The tone stays friendly throughout:
-// Joyful raises it by hand when it has to.
+// A client with reminders on is emailed about each unpaid invoice on its due
+// date — the one its Net terms gave it when it was invoiced — and then, when
+// a repeat is set, every `repeat` days until it is paid. The tone stays
+// friendly throughout: Joyful raises it by hand when it has to.
 
 export const BUSINESS_TIMEZONE = 'America/New_York'
 
-// What the client's profile offers. Kept short on purpose.
-export const REMINDER_DAY_OPTIONS = [0, 7, 14, 30] as const
-export const REPEAT_OPTIONS = [7, 14, 30] as const
-export const DEFAULT_REMINDER_DAYS = [0, 7, 14]
+// The repeats the client's profile offers. The default is a week.
+export const REPEAT_OPTIONS = [3, 5, 7, 10, 15] as const
+export const DEFAULT_REPEAT = 7
 
 // A failed send is retried on the following runs, up to this many attempts.
 export const MAX_ATTEMPTS = 3
@@ -38,45 +36,29 @@ export function addDays(ymd: string, days: number): string {
   return dateToYmd(new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000))
 }
 
-// Only the offered days, each once, in order.
-export function normalizeDays(days: unknown): number[] {
-  if (!Array.isArray(days)) return []
-  const allowed = new Set<number>(REMINDER_DAY_OPTIONS)
-  return [...new Set(days.map(Number).filter(d => allowed.has(d)))].sort((a, b) => a - b)
-}
 export function normalizeRepeat(repeat: unknown): number | null {
   const n = Number(repeat)
-  return repeat != null && (REPEAT_OPTIONS as readonly number[]).includes(n) ? n : null
+  return repeat != null && repeat !== '' && (REPEAT_OPTIONS as readonly number[]).includes(n) ? n : null
 }
 
-// The latest reminder that has come due for an invoice `daysLate` days past
-// its due date (0 on the due date, negative before it), or null when none
-// has. Only the latest matters: a client turned on with an invoice already
-// 20 days late gets one email now, not one for each day it missed.
-export function dueMilestone(daysLate: number, days: number[], repeat: number | null): number | null {
+// A reminder is known by how many days after the due date it falls: 0 is
+// the due date, then repeat, 2×repeat… This returns the latest one that has
+// come due for an invoice `daysLate` days past its due date (negative before
+// it), or null when none has. Only the latest matters: a client turned on
+// with an invoice already 20 days late gets one email now, not one for each
+// reminder it missed.
+export function dueMilestone(daysLate: number, repeat: number | null): number | null {
   if (daysLate < 0) return null
-  const sorted = normalizeDays(days)
-  let best: number | null = null
-  for (const d of sorted) if (d <= daysLate) best = d
-  if (repeat) {
-    const base = sorted.length ? sorted[sorted.length - 1] : 0
-    const k = Math.floor((daysLate - base) / repeat)
-    if (k >= 1) best = base + k * repeat
-  }
-  return best
+  if (!repeat) return 0
+  return Math.floor(daysLate / repeat) * repeat
 }
 
-// The first reminder still to come after `daysLate`, or null when the
-// schedule has run out.
-export function nextMilestone(daysLate: number, days: number[], repeat: number | null): number | null {
-  const sorted = normalizeDays(days)
-  const later = sorted.find(d => d > daysLate)
-  if (later != null) return later
+// The next reminder still to come after `daysLate`, or null when there are
+// no more (no repeat, and the due date has passed).
+export function nextMilestone(daysLate: number, repeat: number | null): number | null {
+  if (daysLate < 0) return 0
   if (!repeat) return null
-  // With no days chosen, the repeat counts from the due date.
-  const base = sorted.length ? sorted[sorted.length - 1] : 0
-  const k = daysLate < base ? 1 : Math.floor((daysLate - base) / repeat) + 1
-  return base + k * repeat
+  return (Math.floor(daysLate / repeat) + 1) * repeat
 }
 
 // ─── The email ────────────────────────────────────────────────────────────────

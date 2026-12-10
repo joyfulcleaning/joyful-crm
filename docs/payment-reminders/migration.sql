@@ -1,8 +1,8 @@
 -- Payment reminder emails to clients (feature/overdue-reminders).
--- Additive only: three defaulted/nullable columns on clients and one new table.
+-- Additive only: two defaulted columns on clients, one on invoices, and one new table.
 --   clients.paymentReminders       — reminders on/off for the client (off by default)
---   clients.paymentReminderDays    — days after the due date to remind (0 = the due date)
---   clients.paymentReminderRepeat  — then every N days until paid (null = no repeat)
+--   clients.paymentReminderRepeat  — after the one on the due date, every N days until paid (null = only that one)
+--   invoices.paymentRemindersOff   — stops the reminders for one invoice (off = reminders run)
 --   invoice_reminders              — every reminder sent, and the claim that stops a double send
 -- Generated with `prisma migrate diff` (master schema → this branch's schema).
 -- Apply before any build of this branch runs against the database (the new
@@ -13,9 +13,11 @@
 BEGIN;
 
 -- AlterTable
-ALTER TABLE "clients" ADD COLUMN     "paymentReminderDays" INTEGER[] DEFAULT ARRAY[0, 7, 14]::INTEGER[],
-ADD COLUMN     "paymentReminderRepeat" INTEGER,
+ALTER TABLE "clients" ADD COLUMN     "paymentReminderRepeat" INTEGER DEFAULT 7,
 ADD COLUMN     "paymentReminders" BOOLEAN NOT NULL DEFAULT false;
+
+-- AlterTable
+ALTER TABLE "invoices" ADD COLUMN     "paymentRemindersOff" BOOLEAN NOT NULL DEFAULT false;
 
 -- CreateTable
 CREATE TABLE "invoice_reminders" (

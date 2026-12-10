@@ -3,10 +3,11 @@ export const maxDuration = 60
 import { NextResponse } from 'next/server'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
-import { invoiceReminderOverview, sendManualReminder } from '@/lib/payment-reminders'
+import { invoiceReminderOverview, sendManualReminder, setInvoicePaused } from '@/lib/payment-reminders'
 
 // Payment reminders of one invoice: what was sent and when the next goes out
-// (GET), and "Send reminder now" (POST). Admin only.
+// (GET), "Send reminder now" (POST), and stopping or resuming the automatic
+// ones for this invoice only (PATCH { paused }). Admin only.
 
 async function admin(request: Request) {
   const authUser = await getAuthUser(request)
@@ -41,5 +42,22 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   } catch (error) {
     console.error('[POST /api/invoices/:id/reminders]', error)
     return NextResponse.json({ error: 'Could not send the reminder.' }, { status: 500 })
+  }
+}
+
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    const a = await admin(request)
+    if (a.response) return a.response
+    const { id } = await context.params
+    const body = await request.json().catch(() => null)
+    if (typeof body?.paused !== 'boolean') return NextResponse.json({ error: 'paused must be true or false' }, { status: 400 })
+    const overview = await setInvoicePaused(id, body.paused)
+    if (!overview) return NextResponse.json({ error: 'Invoice not found' }, { status: 404 })
+    logAudit(a.authUser, 'update', 'invoice', id, { paymentRemindersOff: body.paused })
+    return NextResponse.json(overview)
+  } catch (error) {
+    console.error('[PATCH /api/invoices/:id/reminders]', error)
+    return NextResponse.json({ error: 'Could not update reminders.' }, { status: 500 })
   }
 }

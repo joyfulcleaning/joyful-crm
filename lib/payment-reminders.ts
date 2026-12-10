@@ -40,6 +40,7 @@ const OPEN_WHERE = {
 const INVOICE_SELECT = {
   id: true, invoiceNumber: true, clientId: true, status: true, dueDate: true, periodFrom: true, periodTo: true,
   total: true, balanceDue: true, paymentLinkStripe: true, paymentLinkSquare: true, paymentLinkVisible: true,
+  paymentRemindersOff: true,
 } satisfies Prisma.InvoiceSelect
 type OpenInvoice = Prisma.InvoiceGetPayload<{ select: typeof INVOICE_SELECT }>
 
@@ -116,20 +117,20 @@ export async function runPaymentReminders({ dryRun = false, now = new Date() }: 
 
   const clients = await prisma.client.findMany({
     where: { paymentReminders: true },
-    select: { id: true, name: true, email: true, paymentReminderDays: true, paymentReminderRepeat: true },
+    select: { id: true, name: true, email: true, paymentReminderRepeat: true },
   })
   const graceSince = new Date(now.getTime() - MANUAL_GRACE_DAYS * 86_400_000)
 
   for (const client of clients) {
     const open = await prisma.invoice.findMany({
-      where: { ...OPEN_WHERE, clientId: client.id, dueDate: { not: null, lte: ymdToDate(today) } },
+      where: { ...OPEN_WHERE, clientId: client.id, paymentRemindersOff: false, dueDate: { not: null, lte: ymdToDate(today) } },
       select: INVOICE_SELECT,
       orderBy: { dueDate: 'asc' },
     })
     // Each invoice with a reminder that has come due and isn't sent yet.
     const due: { inv: OpenInvoice; milestone: number }[] = []
     for (const inv of open) {
-      const m = dueMilestone(daysBetween(dateToYmd(inv.dueDate!), today), client.paymentReminderDays, client.paymentReminderRepeat)
+      const m = dueMilestone(daysBetween(dateToYmd(inv.dueDate!), today), client.paymentReminderRepeat)
       if (m == null) continue
       const done = await prisma.invoiceReminder.findFirst({
         where: { invoiceId: inv.id, dueDate: inv.dueDate!, milestone: m, OR: [{ status: { in: ['sent', 'sending', 'skipped'] } }, { attempts: { gte: MAX_ATTEMPTS } }] },
@@ -230,6 +231,8 @@ async function history(where: Prisma.InvoiceReminderWhereInput, take = 30): Prom
 
 export type ScheduledInvoice = {
   id: string; invoiceNumber: string; dueDate: string; daysLate: number; balance: number
+  // Reminders stopped for this invoice only.
+  paused: boolean
   // The reminder the next run would send for it now (catch-up included).
   dueNow: number | null
   // Otherwise the next one, and the date it falls on.
@@ -237,14 +240,14 @@ export type ScheduledInvoice = {
 }
 
 // What the next runs would do for this client's open invoices, under the
-// given schedule (the saved one, or one being edited).
-export async function scheduleFor(clientId: string, days: number[], repeat: number | null, today = todayYmd()): Promise<ScheduledInvoice[]> {
+// given repeat (the saved one, or one being edited).
+export async function scheduleFor(clientId: string, repeat: number | null, today = todayYmd()): Promise<ScheduledInvoice[]> {
   const open = await prisma.invoice.findMany({ where: { ...OPEN_WHERE, clientId }, select: INVOICE_SELECT, orderBy: { dueDate: 'asc' } })
   const out: ScheduledInvoice[] = []
   for (const inv of open) {
     const due = dateToYmd(inv.dueDate!)
     const late = daysBetween(due, today)
-    let dueNow = dueMilestone(late, days, repeat)
+    let dueNow = inv.paymentRemindersOff ? null : dueMilestone(late, repeat)
     if (dueNow != null) {
       const done = await prisma.invoiceReminder.findFirst({
         where: { invoiceId: inv.id, dueDate: inv.dueDate!, milestone: dueNow, OR: [{ status: { in: ['sent', 'sending', 'skipped'] } }, { attempts: { gte: MAX_ATTEMPTS } }] },
@@ -252,9 +255,10 @@ export async function scheduleFor(clientId: string, days: number[], repeat: numb
       })
       if (done) dueNow = null
     }
-    const next = nextMilestone(late, days, repeat)
+    const next = inv.paymentRemindersOff ? null : nextMilestone(late, repeat)
     out.push({
       id: inv.id, invoiceNumber: inv.invoiceNumber, dueDate: due, daysLate: late, balance: Number(inv.balanceDue),
+      paused: inv.paymentRemindersOff,
       dueNow, nextMilestone: next, nextDate: next != null ? addDays(due, next) : null,
     })
   }
@@ -264,18 +268,18 @@ export async function scheduleFor(clientId: string, days: number[], repeat: numb
 export async function clientReminderOverview(clientId: string) {
   const client = await prisma.client.findUnique({
     where: { id: clientId },
-    select: { id: true, name: true, email: true, paymentReminders: true, paymentReminderDays: true, paymentReminderRepeat: true },
+    select: { id: true, name: true, email: true, paymentReminders: true, paymentReminderRepeat: true },
   })
   if (!client) return null
   const [active, bcc, invoices, sent] = await Promise.all([
     remindersActive(),
     officeBcc(),
-    scheduleFor(client.id, client.paymentReminderDays, client.paymentReminderRepeat),
+    scheduleFor(client.id, client.paymentReminderRepeat),
     history({ clientId: client.id }),
   ])
   return {
     clientId: client.id, email: client.email, enabled: client.paymentReminders,
-    days: client.paymentReminderDays, repeat: client.paymentReminderRepeat,
+    repeat: client.paymentReminderRepeat,
     globalActive: active, bcc: bcc ?? null, invoices, history: sent,
   }
 }
@@ -284,25 +288,34 @@ export async function invoiceReminderOverview(invoiceId: string) {
   const inv = await prisma.invoice.findUnique({
     where: { id: invoiceId },
     select: {
-      id: true, status: true, dueDate: true, balanceDue: true, clientId: true,
-      client: { select: { email: true, paymentReminders: true, paymentReminderDays: true, paymentReminderRepeat: true } },
+      id: true, status: true, dueDate: true, balanceDue: true, clientId: true, paymentRemindersOff: true,
+      client: { select: { email: true, paymentReminders: true, paymentReminderRepeat: true } },
     },
   })
   if (!inv) return null
   const [active, rows, schedule] = await Promise.all([
     remindersActive(),
     history({ invoiceId: inv.id }, 50),
-    inv.client.paymentReminders ? scheduleFor(inv.clientId, inv.client.paymentReminderDays, inv.client.paymentReminderRepeat) : Promise.resolve([]),
+    inv.client.paymentReminders ? scheduleFor(inv.clientId, inv.client.paymentReminderRepeat) : Promise.resolve([]),
   ])
   return {
     invoiceId: inv.id,
     canSend: ['sent', 'overdue'].includes(inv.status) && !!inv.dueDate && Number(inv.balanceDue) > 0 && !!inv.client.email,
     email: inv.client.email,
     clientEnabled: inv.client.paymentReminders,
+    paused: inv.paymentRemindersOff,
     globalActive: active,
     schedule: schedule.find(s => s.id === inv.id) ?? null,
     history: rows,
   }
+}
+
+// Stops (or resumes) the automatic reminders for one invoice.
+export async function setInvoicePaused(invoiceId: string, paused: boolean) {
+  const found = await prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true } })
+  if (!found) return null
+  await prisma.invoice.update({ where: { id: invoiceId }, data: { paymentRemindersOff: paused } })
+  return invoiceReminderOverview(invoiceId)
 }
 
 // The email a client would get at the next run (or, with nothing due, about
