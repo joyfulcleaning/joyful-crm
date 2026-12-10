@@ -663,15 +663,7 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
                   ))}
                 </div>
               </div>
-              <div className={CARD}>
-                <div className={CARD_HEAD}>
-                  <span className={CARD_TITLE}>{p.sections.upcoming}</span>
-                  {upcoming.length > 5 && <button onClick={() => { setSvcFilter('upcoming'); setTab('services') }} className="text-xs font-semibold text-[var(--accent)]">{p.services.filters.all} ({upcoming.length})</button>}
-                </div>
-                {!ready ? <SkelRows rows={3} /> : upcoming.length === 0
-                  ? <div className="p-4 text-xs text-[var(--muted)]">{p.services.empty}</div>
-                  : serviceTable(upcoming.slice(0, 5), true)}
-              </div>
+              {/* Invoices come first: money owed is what admins look for on a client. */}
               <div className={CARD}>
                 <div className={CARD_HEAD}>
                   <span className={CARD_TITLE}>{p.sections.recentInv}</span>
@@ -680,6 +672,15 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
                 {!ready ? <SkelRows rows={3} /> : act.invoices.length === 0
                   ? <div className="p-4 text-xs text-[var(--muted)]">{p.invoices.empty}</div>
                   : invoiceTable(act.invoices.slice(0, 5), true)}
+              </div>
+              <div className={CARD}>
+                <div className={CARD_HEAD}>
+                  <span className={CARD_TITLE}>{p.sections.upcoming}</span>
+                  {upcoming.length > 5 && <button onClick={() => { setSvcFilter('upcoming'); setTab('services') }} className="text-xs font-semibold text-[var(--accent)]">{p.services.filters.all} ({upcoming.length})</button>}
+                </div>
+                {!ready ? <SkelRows rows={3} /> : upcoming.length === 0
+                  ? <div className="p-4 text-xs text-[var(--muted)]">{p.services.empty}</div>
+                  : serviceTable(upcoming.slice(0, 5), true)}
               </div>
             </div>
             <div className="space-y-4">
