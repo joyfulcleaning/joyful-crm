@@ -664,14 +664,20 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .rq-bar .pill.rq-ft{display:none}
 .jp .rq-bar .pill{display:inline-flex;align-items:center;white-space:nowrap;height:38px}
 .jp .rq-bar .pill svg{width:15px;height:15px;margin-right:6px;flex:none}
-.jp .fsel{position:relative;display:flex;align-items:center;gap:6px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--line);border-radius:999px;padding:0 30px 0 14px;height:38px;cursor:pointer}
-.jp .fsel span{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
-.jp .fsel select{appearance:none;-webkit-appearance:none;border:0;background:transparent;font-size:13.5px;font-weight:600;color:var(--ink);max-width:170px;text-overflow:ellipsis;cursor:pointer;padding:0;height:100%}
-.jp .fsel select:focus{outline:none}
-.jp .fsel:focus-within{box-shadow:inset 0 0 0 1.5px var(--indigo),0 0 0 4px rgba(90,73,192,.13)}
-.jp .fsel::after{content:'';position:absolute;right:13px;top:50%;width:6px;height:6px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:translateY(-70%) rotate(45deg);pointer-events:none}
-.jp .fsel.on{background:var(--lav);box-shadow:inset 0 0 0 1.5px var(--lav2)}
-.jp .fsel.on select{color:var(--indigo)}
+.jp .fsel{position:relative}
+.jp .fsel-b{position:relative;display:flex;align-items:center;gap:7px;height:38px;padding:0 32px 0 14px;border:0;border-radius:999px;background:#fff;box-shadow:inset 0 0 0 1.5px var(--line);text-align:left;max-width:100%}
+.jp .fsel-b::after{content:'';position:absolute;right:14px;top:50%;width:6px;height:6px;border-right:2px solid var(--mute);border-bottom:2px solid var(--mute);transform:translateY(-70%) rotate(45deg);transition:transform .15s}
+.jp .fsel.open .fsel-b::after{transform:translateY(-25%) rotate(-135deg)}
+.jp .fsel-b:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px var(--indigo),0 0 0 4px rgba(90,73,192,.13)}
+.jp .fsel-l{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap}
+.jp .fsel-b b{font-size:13.5px;font-weight:600;color:var(--ink);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jp .fsel.on .fsel-b{background:var(--lav);box-shadow:inset 0 0 0 1.5px var(--lav2)}
+.jp .fsel.on .fsel-b b{color:var(--indigo)}
+.jp .fsel-m{position:absolute;z-index:40;top:calc(100% + 6px);left:0;min-width:100%;width:max-content;max-width:320px;max-height:340px;overflow-y:auto;list-style:none;background:#fff;border:1px solid var(--line);border-radius:16px;padding:6px;box-shadow:0 18px 40px -16px rgba(36,26,69,.35)}
+.jp .fsel-m li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 14px;border-radius:10px;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer;line-height:1.35}
+.jp .fsel-m li.hi{background:var(--surface)}
+.jp .fsel-m li.sel{color:var(--indigo);font-weight:700}
+.jp .fsel-m li svg{width:16px;height:16px;flex:none}
 .jp .rq-range{display:flex;align-items:center;gap:6px}
 .jp .rq-range input{border:1.5px solid var(--line);border-radius:999px;padding:0 12px;font-size:13.5px;background:#fff;height:38px;color:var(--ink)}
 .jp .rq-range input:focus{outline:none;border-color:var(--indigo)}
@@ -687,8 +693,10 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .rq-bar .pill.rq-ft{display:inline-flex;height:44px}
 .jp .rq-f{display:none;flex:1 1 100%;flex-direction:column;align-items:stretch;gap:8px;padding-top:2px}
 .jp .rq-f.open{display:flex}
-.jp .fsel{height:44px}
-.jp .fsel select{max-width:none;flex:1;font-size:16px}
+.jp .fsel-b{width:100%;height:44px}
+.jp .fsel-b b{max-width:none;flex:1;font-size:15px}
+.jp .fsel-m{position:static;margin-top:6px;width:100%;max-width:none;box-shadow:none}
+.jp .fsel-m li{padding:12px 14px;font-size:15px}
 .jp .rq-range input{flex:1;min-width:0;height:44px;font-size:16px}
 .jp .rq-bar .rq-chg{height:44px;justify-content:center}
 }

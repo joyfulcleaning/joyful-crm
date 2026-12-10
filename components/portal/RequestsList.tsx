@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
+import FilterSelect from './FilterSelect'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import { formatYmd } from '@/lib/portal/dates'
@@ -102,20 +103,21 @@ export default function RequestsList({
         </button>
         <div id="rq-filters" className={'rq-f' + (panelOpen ? ' open' : '')}>
           {properties.length > 1 && (
-            <label className={'fsel' + (f.property ? ' on' : '')}>
-              <span>Property</span>
-              <select value={f.property ?? ''} onChange={e => set({ property: e.target.value || null })}>
-                <option value="">All properties</option>
-                {properties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
+            <FilterSelect
+              label="Property"
+              value={f.property ?? ''}
+              options={[['', 'All properties'], ...properties.map(p => [p.id, p.name] as const)]}
+              onChange={v => set({ property: v || null })}
+              active={!!f.property}
+            />
           )}
-          <label className={'fsel' + (f.when !== 'any' ? ' on' : '')}>
-            <span>Date</span>
-            <select value={f.when} onChange={e => set({ when: e.target.value as When, ...(e.target.value === 'custom' ? {} : { from: null, to: null }) })}>
-              {WHEN_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </label>
+          <FilterSelect<When>
+            label="Date"
+            value={f.when}
+            options={WHEN_OPTIONS}
+            onChange={v => set({ when: v, ...(v === 'custom' ? {} : { from: null, to: null }) })}
+            active={f.when !== 'any'}
+          />
           {f.when === 'custom' && (
             <div className="rq-range">
               <input type="date" aria-label="From date" value={f.from ?? ''} onChange={e => set({ from: e.target.value || null })} />
@@ -124,13 +126,13 @@ export default function RequestsList({
             </div>
           )}
           {types.length > 1 && (
-            <label className={'fsel' + (f.type ? ' on' : '')}>
-              <span>Service</span>
-              <select value={f.type ?? ''} onChange={e => set({ type: e.target.value || null })}>
-                <option value="">All services</option>
-                {types.map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
+            <FilterSelect
+              label="Service"
+              value={f.type ?? ''}
+              options={[['', 'All services'], ...types.map(t => [t, t] as const)]}
+              onChange={v => set({ type: v || null })}
+              active={!!f.type}
+            />
           )}
           <button className={'pill rq-chg' + (f.changes ? ' on' : '')} aria-pressed={f.changes} onClick={() => set({ changes: !f.changes })}>
             <Icon n="repeat" />Change requested<span className="cnt">{changeCount}</span>
