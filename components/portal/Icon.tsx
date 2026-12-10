@@ -28,7 +28,8 @@ export const PORTAL_ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
   doc: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
-  shield: '<path d="M12 3 4 7v5c0 4.5 3.3 8.2 8 9 4.7-.8 8-4.5 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/>'
+  shield: '<path d="M12 3 4 7v5c0 4.5 3.3 8.2 8 9 4.7-.8 8-4.5 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>'
 } as const
 
 export type PortalIconName = keyof typeof PORTAL_ICONS
