@@ -5,7 +5,7 @@ import { useState } from 'react'
 import Icon from './Icon'
 import ChangeModal from './ChangeModal'
 import ServiceExtras from './ServiceExtras'
-import { formatYmd } from '@/lib/portal/dates'
+import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalServiceView } from '@/lib/portal/services'
 
 // A service Joyful scheduled straight in the CRM.
@@ -66,7 +66,7 @@ export default function ServiceDetail({ s, today }: { s: PortalServiceView; toda
       {s.status === 'scheduled' && !s.changeRequested && (
         <div className="banner bn-sage">
           <span className="bi"><Icon n="check" /></span>
-          <div><b>Confirmed · {formatYmd(s.date)}{s.time ? `, ${s.time}` : ''}</b><p>Scheduled by Joyful.{s.date >= today ? ' Need to change it? Use the buttons above.' : ''}</p></div>
+          <div><b>Confirmed · {formatYmd(s.date)}{s.time ? `, ${approxTime(s.time)}` : ''}</b><p>Scheduled by Joyful.{s.time ? ' ' + APPROX_NOTE : ''}{s.date >= today ? ' Need to change it? Use the buttons above.' : ''}</p></div>
         </div>
       )}
       {s.status === 'progress' && <div className="banner bn-blue"><span className="bi"><Icon n="spark" /></span><div><b>Service in progress</b><p>Joyful is working on this unit.</p></div></div>}
@@ -78,7 +78,7 @@ export default function ServiceDetail({ s, today }: { s: PortalServiceView; toda
             <div className="ch"><h3>Service details</h3></div>
             <div className="facts">
               <div><small>Date</small><b>{formatYmd(s.date)}</b></div>
-              <div><small>Time</small><b>{s.time || (s.timePending ? 'Shared the day before' : '—')}</b></div>
+              <div><small>Time</small><b>{approxTime(s.time) || (s.timePending ? 'Time pending' : '—')}</b></div>
               <div><small>Property</small><b>{s.propertyName}</b></div>
               <div><small>Building / unit</small><b>{s.unit || '—'}</b></div>
               <div><small>Bedroom size</small><b>{s.roomSize || '—'}</b></div>

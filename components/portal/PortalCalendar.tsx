@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useRef, useState, type CSSProperties } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
+import { APPROX_NOTE, approxTime } from '@/lib/portal/dates'
 import type { PortalStatusKey } from '@/lib/portal/request-status'
 
 export type CalEvent = {
@@ -193,7 +194,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
                     const c = COLORS[e.status]
                     return (
                       <Link key={e.id} href={base + e.href} className={evCls(e, 'wev')} style={{ borderLeftColor: c.bg === '#3F3186' || c.bg === '#2C2266' ? c.bg : c.color, textDecoration: 'none' }}>
-                        <small>{e.time || (e.timePending ? 'Time TBA' : e.status === 'proposed' ? 'Proposed' : e.unconfirmed ? 'Not confirmed' : '')}</small>
+                        <small>{approxTime(e.time) || (e.timePending ? 'Time pending' : e.status === 'proposed' ? 'Proposed' : e.unconfirmed ? 'Not confirmed' : '')}</small>
                         <b>{e.unit || '—'}</b>
                         <span>{e.serviceType}</span>
                         <span className="wp">{e.propertyName}</span>
@@ -241,7 +242,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 1.5px #4a3aa8' }}></i>Request — not confirmed yet</span>
         <span><i style={{ background: '#dff3ec', boxShadow: 'inset 0 0 0 2px #c9921b' }}></i>↻ Change requested</span>
         <span><i style={{ background: '#fbe3e7' }}></i><s>Cancelled</s></span>
-        <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Click a day to see its services · + to request a unit turn</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Times are approximate · Click a day to see its services · + to request a unit turn</span>
       </div>
       {anchor < tooOld && <p style={{ fontSize: 13, marginTop: 8 }}>The calendar shows the last {historyDays} days and everything ahead.</p>}
 
@@ -261,7 +262,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         )}
         {dayEvents.map(e => (
           <Link className={'row dr' + (e.status === 'cancelled' ? ' can' : '')} key={e.id} href={base + e.href}>
-            <span className={'dr-t' + (e.timePending ? ' tba' : '')}>{e.time || (e.timePending ? 'Time TBA' : e.unconfirmed ? 'Time TBD' : '—')}</span>
+            <span className={'dr-t' + (e.timePending ? ' tba' : '')}>{e.time ? <><small>approx.</small>{e.time}</> : e.timePending ? 'Time pending' : e.unconfirmed ? 'Time TBD' : '—'}</span>
             <span className="tx">
               <b>{[e.unit, e.serviceType].filter(Boolean).join(' · ')}</b>
               <span>{[e.propertyName, e.roomSize, e.reference].filter(Boolean).join(' · ')}</span>
@@ -271,6 +272,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
             <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
           </Link>
         ))}
+        {dayEvents.some(e => e.time && e.status !== 'cancelled') && <p className="dp-note">{APPROX_NOTE}</p>}
       </section>
 
       <div className="agenda">
@@ -283,7 +285,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
           {listEvents.map(e => (
             <Link className="row" key={e.id} href={base + e.href}>
               <span className="dt"><b>{Number(e.date.slice(8, 10))}</b><span>{fmt(e.date, { weekday: 'short' })}</span></span>
-              <span className="tx"><b>{e.serviceType}</b><span>{[e.propertyName, e.unit, e.time || (e.timePending ? 'Time TBA' : '')].filter(Boolean).join(' · ')}</span>
+              <span className="tx"><b>{e.serviceType}</b><span>{[e.propertyName, e.unit, approxTime(e.time) || (e.timePending ? 'Time pending' : '')].filter(Boolean).join(' · ')}</span>
                 {e.change && <span className="chg-n">↻ {e.change.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}</span>
               <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
             </Link>

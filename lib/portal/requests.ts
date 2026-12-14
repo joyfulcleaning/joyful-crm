@@ -7,7 +7,7 @@ import { FIXED_ROOM_SIZE, PORTAL_SERVICE_TYPES, portalRoomSize, ROOM_SIZES } fro
 import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
 import { UNIT_ACCESS_OPTIONS } from './constants'
-import { addDaysYmd, dateToYmd, formatStamp, formatTime, formatYmd, isYmd, todayYmd, ymdToDate } from './dates'
+import { addDaysYmd, approxTime, dateToYmd, formatStamp, formatTime, formatYmd, isYmd, todayYmd, ymdToDate } from './dates'
 import {
   canRequestChange, isActivePortalStatus, isDoneish, PORTAL_STATUS, portalStatusOf,
   reference, type PortalStatusKey,
@@ -308,7 +308,7 @@ function eventText(e: EventRow, showTime: TimeGate): string | null {
   // shows it only once that day's calendar is published.
   const offer = e.kind === 'date_proposed' || e.kind === 'date_accepted'
   const time = typeof d.time === 'string' && (offer || (typeof d.date === 'string' && showTime(d.date))) ? formatTime(d.time) : ''
-  const at = [date, time].filter(Boolean).join(', ')
+  const at = [date, approxTime(time)].filter(Boolean).join(', ')
   switch (e.kind) {
     case 'submitted': return Number(d.units) > 1 ? `Request received (${d.units} linked units)` : 'Request received'
     case 'photos_added': return `${d.count ?? 'New'} photo${d.count === 1 ? '' : 's'} attached`

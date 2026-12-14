@@ -7,7 +7,7 @@ import { loadPortalProperties, propertyAddressLine } from '@/lib/portal/properti
 import { listPortalRequests, type PortalRequestSummary } from '@/lib/portal/requests'
 import { loadOverdueInvoices, money, type OverdueInvoice } from '@/lib/portal/invoices'
 import { listPortalServices, type PortalServiceView } from '@/lib/portal/services'
-import { addDaysYmd, formatYmd, todayYmd } from '@/lib/portal/dates'
+import { addDaysYmd, approxTime, formatYmd, todayYmd } from '@/lib/portal/dates'
 import { firstName, greeting, longToday } from '@/lib/portal/format'
 import Icon from '@/components/portal/Icon'
 
@@ -72,7 +72,7 @@ export default async function PortalHome() {
             {upcoming.map(r => (
               <Link className="row" key={r.id} href={r.request ? `${base}/requests/${r.request.id}` : `${base}/services/${r.id}`}>
                 <span className="dt"><b>{Number(r.date.slice(8, 10))}</b><span>{formatYmd(r.date, { weekday: 'short' })}</span></span>
-                <span className="tx"><b>{r.serviceType}</b><span>{[r.propertyName, r.unit, r.time || (r.timePending ? 'Time TBA' : '')].filter(Boolean).join(' · ')}</span>
+                <span className="tx"><b>{r.serviceType}</b><span>{[r.propertyName, r.unit, approxTime(r.time) || (r.timePending ? 'Time pending' : '')].filter(Boolean).join(' · ')}</span>
                   {r.changeRequested && <span className="chg-n">↻ {r.changeRequested.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}</span>
                 <span className={'chip ' + r.statusCls}><i></i>{r.statusLabel}</span>
               </Link>

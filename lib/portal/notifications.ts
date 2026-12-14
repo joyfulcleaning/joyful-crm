@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import type { PortalPrincipal } from './session'
 import { portalClientIds } from './auth'
-import { addDaysYmd, dateToYmd, formatTime, formatYmd, todayYmd, ymdToDate } from './dates'
+import { addDaysYmd, approxTime, dateToYmd, formatTime, formatYmd, todayYmd, ymdToDate } from './dates'
 import { reference } from './request-status'
 import { CLIENT_PHOTO_TYPES } from './services'
 import { loadTimeGate } from './time-visibility'
@@ -68,7 +68,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
     // Times of confirmed dates wait for that day's published calendar; a
     // proposal is Joyful's own offer and keeps its time.
     const timeOk = e.kind === 'date_proposed' || (typeof d.date === 'string' && showTime(d.date))
-    const when = typeof d.date === 'string' ? formatYmd(d.date) + (typeof d.time === 'string' && timeOk ? ', ' + formatTime(d.time) : '') : ''
+    const when = typeof d.date === 'string' ? formatYmd(d.date) + (typeof d.time === 'string' && timeOk && formatTime(d.time) ? ', ' + approxTime(formatTime(d.time)) : '') : ''
     const unit = e.request?.unit ?? e.changeRequest?.service.unit ?? ''
     const type = e.request?.serviceType ?? e.changeRequest?.service.type ?? ''
     const path = e.request ? `/requests/${e.request.id}` : e.changeRequest ? `/services/${e.changeRequest.serviceId}` : '/requests'
@@ -97,7 +97,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
   for (const s of tomorrow) {
     out.push({
       id: `tmw-${s.id}-${today}`, kind: 'reminder', title: 'Reminder: service tomorrow',
-      text: [s.type, s.client.name, s.unit, showTime(addDaysYmd(today, 1)) ? formatTime(s.serviceTime) : ''].filter(Boolean).join(' · '),
+      text: [s.type, s.client.name, s.unit, showTime(addDaysYmd(today, 1)) ? approxTime(formatTime(s.serviceTime)) : ''].filter(Boolean).join(' · '),
       path: s.portalRequest ? `/requests/${s.portalRequest.id}` : `/services/${s.id}`,
       at: (morning < now ? morning : now).toISOString(),
     })
@@ -119,5 +119,5 @@ export function unreadCount(list: PortalNotification[]): number {
 // For the reminder email; the time only when that day's calendar is published.
 export function serviceWhen(date: Date, time: string, showTime: boolean): string {
   const t = showTime ? formatTime(time) : ''
-  return formatYmd(dateToYmd(date), { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at ${t}` : '')
+  return formatYmd(dateToYmd(date), { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at around ${t}` : '')
 }

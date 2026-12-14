@@ -21,7 +21,8 @@ function line(r: RequestSummary): string {
 
 function when(date: string, time?: string | null): string {
   const t = formatTime(time)
-  return formatYmd(date, { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at ${t}` : '')
+  // Times are a target, not an appointment.
+  return formatYmd(date, { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at around ${t}` : '')
 }
 
 // Shown when a confirmed date goes out before that day's calendar is published.

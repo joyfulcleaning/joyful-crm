@@ -7,7 +7,7 @@ import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import ChangeModal from './ChangeModal'
 import ServiceExtras from './ServiceExtras'
-import { formatYmd } from '@/lib/portal/dates'
+import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalRequestDetail } from '@/lib/portal/requests'
 
 type Photo = { id: string; thumb: string | null; full: string | null; contentType: string }
@@ -81,7 +81,7 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
         <div className="banner bn-gold">
           <span className="bi"><Icon n="cal" /></span>
           <div style={{ flex: 1 }}>
-            <b>Joyful proposed {formatYmd(r.proposed.date)}{r.proposed.time ? `, ${r.proposed.time}` : ''}</b>
+            <b>Joyful proposed {formatYmd(r.proposed.date)}{r.proposed.time ? `, ${approxTime(r.proposed.time)}` : ''}</b>
             <p>{r.proposed.note || `We can’t do ${formatYmd(r.requestedDate)} — can we come on this date instead?`}</p>
             <div className="bt">
               <button className="btn btn-p btn-sm" disabled={busy} onClick={() => run(`${api}/accept-date`, {}, 'Date accepted — your service is confirmed')}>
@@ -128,7 +128,7 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
       {r.status === 'scheduled' && !r.changeRequested && (
         <div className="banner bn-sage">
           <span className="bi"><Icon n="check" /></span>
-          <div><b>Confirmed · {formatYmd(r.date)}{r.time ? `, ${r.time}` : ''}</b><p>Need to change it? Use Request reschedule or Request cancellation above.</p></div>
+          <div><b>Confirmed · {formatYmd(r.date)}{r.time ? `, ${approxTime(r.time)}` : ''}</b><p>{r.time ? APPROX_NOTE + ' ' : ''}Need to change it? Use Request reschedule or Request cancellation above.</p></div>
         </div>
       )}
       {r.status === 'progress' && (
@@ -147,7 +147,7 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
             <div className="ch"><h3>Service details</h3></div>
             <div className="facts">
               <div><small>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) ? 'Date' : 'Requested date'}</small><b>{formatYmd(r.status === 'proposed' ? r.requestedDate : r.date)}</b></div>
-              <div><small>Time</small><b>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) && r.time ? r.time : r.timePending ? 'Shared the day before' : 'Pending'}</b></div>
+              <div><small>Time</small><b>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) && r.time ? approxTime(r.time) : r.timePending ? 'Time pending' : 'Pending'}</b></div>
               <div><small>Property</small><b>{r.propertyName}</b></div>
               <div><small>Building / unit</small><b>{r.unit}</b></div>
               <div><small>Bedroom size</small><b>{r.roomSize}</b></div>

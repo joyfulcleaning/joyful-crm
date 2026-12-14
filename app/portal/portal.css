@@ -616,6 +616,8 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .chg-n,.jp .row .tx .chg-n,.jp .wev .chg-n{display:block;color:var(--gold-d);font-weight:700;font-size:12px;margin-top:2px}
 .jp .dr.can .tx b,.jp .dr.can .dr-t{text-decoration:line-through;color:var(--mute)}
 .jp .dr.can .dr-t{background:var(--surface)}
+.jp .dr .dr-t small{display:block;font-size:10.5px;font-weight:600;opacity:.75;line-height:1.1}
+.jp .dayp .dp-note{margin-top:10px;font-size:12.5px;color:var(--mute)}
 .jp .dr .dr-t.tba{background:var(--surface);color:var(--mute);font-size:12px;font-weight:600}
 
 /* Change request: the reason is required */

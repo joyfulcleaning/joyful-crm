@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import FilterSelect from './FilterSelect'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
-import { formatYmd } from '@/lib/portal/dates'
+import { approxTime, formatYmd } from '@/lib/portal/dates'
 import { inTab, REQUEST_TABS } from '@/lib/portal/request-status'
 import {
   filtersToQuery, matchesFilters, NO_FILTERS, parseFilters, sortRows, tabCounts, WHEN_OPTIONS, whenLabel,
@@ -167,7 +167,7 @@ export default function RequestsList({
             <span className="id">{r.reference}</span>
             <span><b>{r.serviceType}</b><small className="m-only">{r.propertyName} · {r.unit} · {formatYmd(r.date, { month: 'short', day: 'numeric' })}</small></span>
             <span className="c-prop"><b style={{ fontWeight: 600 }}>{r.propertyName}</b><small>Unit {r.unit}</small></span>
-            <span className="c-date"><b style={{ fontWeight: 600 }}>{formatYmd(r.date)}</b><small>{r.time ? `${r.dateLabel} · ${r.time}` : r.timePending ? `${r.dateLabel} · Time TBA` : r.dateLabel}</small></span>
+            <span className="c-date"><b style={{ fontWeight: 600 }}>{formatYmd(r.date)}</b><small>{r.time ? `${r.dateLabel} · ${approxTime(r.time)}` : r.timePending ? `${r.dateLabel} · Time pending` : r.dateLabel}</small></span>
             <span>
               <span className={'chip ' + r.statusCls}><i></i>{r.statusLabel}</span>
               {r.changeRequested && <small style={{ display: 'block', marginTop: 4, color: 'var(--gold-d)', fontWeight: 700 }}>Change requested</small>}

@@ -41,6 +41,13 @@ export function formatYmd(ymd: string, opts: Intl.DateTimeFormatOptions = { week
   return d.toLocaleDateString('en-US', { ...opts, ...(sameYear || opts.year ? {} : { year: 'numeric' }), timeZone: 'UTC' })
 }
 
+// Service times are a target, not an appointment: the crew can arrive a
+// little earlier or later, so the portal always shows them as approximate.
+export const APPROX_NOTE = 'Times are approximate — arrival can vary a little.'
+export function approxTime(t: string | null | undefined): string {
+  return t ? `approx. ${t}` : ''
+}
+
 // "9:00 AM" from "09:00".
 export function formatTime(hhmm: string | null | undefined): string {
   if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return ''
