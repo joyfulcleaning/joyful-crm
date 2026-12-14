@@ -1,10 +1,11 @@
 export const dynamic = 'force-dynamic'
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { assertUserCanAccess, stripPriceFields } from '@/lib/serviceVisibility'
 import { logAudit } from '@/lib/audit'
 import { notifyEvent } from '@/lib/notify-admin'
+import { emailPortalCompleted } from '@/lib/portal/completed-email'
 
 // Fires the "Service completed" notification when a PATCH transitions the
 // service into completed (from any other status). Fire-and-forget.
@@ -63,7 +64,9 @@ export async function GET(
   }
 }
 
-const USER_EDITABLE_FIELDS = ['status', 'staffNotes', 'completionNotes'] as const
+// completionNotes is the office's note to the client (shown in the Client
+// Portal), so staff can't write it — admins only.
+const USER_EDITABLE_FIELDS = ['status', 'staffNotes'] as const
 
 /**
  * Bridges mobile builds that predate the note thread. They still PATCH the
@@ -114,6 +117,7 @@ export async function PATCH(
       logAudit(authUser, 'update', 'service', id, { serviceNumber: service.serviceNumber, changes: allowed })
       if (allowed.status === 'completed' && before?.status !== 'completed') {
         notifyCompleted(service, service.client?.name ?? '', authUser.name)
+        after(() => emailPortalCompleted(id))
       }
       const { client: _client, ...serviceOnly } = service
       return NextResponse.json(stripPriceFields(serviceOnly))
@@ -137,6 +141,7 @@ export async function PATCH(
     if (body.paymentMethod !== undefined) data.paymentMethod = body.paymentMethod || null
     if (body.internalNotes !== undefined) data.internalNotes = body.internalNotes
     if (body.staffNotes    !== undefined) data.staffNotes    = body.staffNotes
+    if (body.completionNotes !== undefined) data.completionNotes = typeof body.completionNotes === 'string' && body.completionNotes.trim() ? body.completionNotes.trim().slice(0, 2000) : null
     if (body.clientId)                    data.client        = { connect: { id: body.clientId } }
     // Re-arming the reminder clears the sent stamp, so moving a service to a
     // new date can send a fresh reminder for it.
@@ -169,6 +174,8 @@ export async function PATCH(
 
     if (data.status === 'completed' && before?.status !== 'completed') {
       notifyCompleted(service, service.client?.name ?? '', authUser.name)
+      // The property's portal users, where Joyful turned it on.
+      after(() => emailPortalCompleted(id))
     }
 
     if (body.staffIds) {

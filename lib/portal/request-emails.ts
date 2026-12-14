@@ -181,3 +181,22 @@ export function reminderEmail(args: { name: string; serviceType: string; unit: s
       ${button(args.link, 'View in the portal')}`),
   }
 }
+
+// When a service of the property is marked completed (only where Joyful
+// turned "Completed emails" on). Carries Joyful's note for the client, if any.
+export function completedEmail(args: {
+  name: string; serviceType: string; unit: string | null; propertyName: string; date: string
+  note: string | null; photos: boolean; link: string
+}): Mail {
+  return {
+    subject: `Completed: ${args.serviceType}${args.unit ? `, unit ${args.unit}` : ''} — ${args.propertyName}`,
+    html: layout('Service completed', `
+      ${hi(args.name)}
+      <p style="margin:0 0 14px;">Joyful finished this service:</p>
+      <p style="margin:0 0 14px;font-size:16px;"><b>${esc(args.serviceType)}</b>${args.unit ? ` · Unit ${esc(args.unit)}` : ''} · ${esc(args.propertyName)}<br/>
+      <b>${esc(formatYmd(args.date, { weekday: 'long', month: 'long', day: 'numeric' }))}</b></p>
+      ${args.note ? `<p style="margin:0 0 6px;font-weight:bold;">Note from Joyful</p>${quote(args.note)}` : ''}
+      <p style="margin:0 0 14px;">${args.photos ? 'The before and after photos are in the Client Portal. ' : ''}Let us know how it went — you can rate the service there.</p>
+      ${button(args.link, args.photos ? 'See photos and rate' : 'View and rate')}`),
+  }
+}

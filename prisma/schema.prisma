@@ -443,6 +443,9 @@ model Client {
   // Client Portal: email the property's portal users the day before each
   // service. Off until Joyful turns it on in the client's profile.
   portalReminders      Boolean         @default(false)
+  // Client Portal: email the property's portal users when one of its services
+  // is marked completed. Off until Joyful turns it on in the client's profile.
+  portalCompletedEmails Boolean        @default(false)
   // Payment reminder emails to the client about its unpaid invoices: the
   // first on the invoice's due date (set by its Net terms), then every
   // paymentReminderRepeat days until paid (null = only the first).
@@ -484,6 +487,8 @@ model Service {
   status          ServiceStatus  @default(pending)
   internalNotes   String?
   staffNotes      String?
+  // Note for the client from the office, shown on the service in the Client
+  // Portal and in the "completed" email. Only admins edit it (not staff).
   completionNotes String?
   emailSent       Boolean        @default(false)
   // Day-before reminder to the client. Opt-in per service; the cron stamps

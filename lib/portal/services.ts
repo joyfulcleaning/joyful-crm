@@ -25,6 +25,7 @@ const SERVICE_SELECT = {
   clientId: true,
   serviceDate: true,
   serviceTime: true,
+  completionNotes: true,
   type: true,
   unit: true,
   roomSize: true,
@@ -59,6 +60,8 @@ export type PortalServiceView = {
   request: { id: string; reference: string } | null
   changeRequested: null | { kind: 'reschedule' | 'cancel'; newDate: string | null }
   canRequestChange: boolean
+  // The office's note to the client (Service.completionNotes).
+  note: string | null
   // Photos and rating only once the service is completed / invoiced.
   photosAllowed: boolean
   photoCount: number
@@ -97,6 +100,7 @@ function toView(row: ServiceRow, today: string, showTime: TimeGate): PortalServi
       ? { kind: pending.kind === 'cancel' ? 'cancel' : 'reschedule', newDate: pending.newDate ? dateToYmd(pending.newDate) : null }
       : null,
     canRequestChange: canRequestChange(status, status === 'cancelled' ? null : date, today, !!pending),
+    note: row.completionNotes?.trim() || null,
     photosAllowed: allowed,
     photoCount: allowed ? row._count.photos : 0,
     canRate: isDoneish(status) && !row.portalRating,

@@ -5,7 +5,8 @@ import { getAuthUser } from '@/lib/mobile-auth'
 import { logAudit } from '@/lib/audit'
 
 // Client Portal settings of one property: completion photos and the
-// day-before reminder emails to its portal users. Admin only.
+// day-before reminder emails and the "service completed" emails to its
+// portal users. Admin only.
 
 async function admin(request: Request) {
   const authUser = await getAuthUser(request)
@@ -14,7 +15,7 @@ async function admin(request: Request) {
   return { authUser }
 }
 
-const SELECT = { id: true, name: true, portalPhotoAccess: true, portalReminders: true } as const
+const SELECT = { id: true, name: true, portalPhotoAccess: true, portalReminders: true, portalCompletedEmails: true } as const
 
 export async function GET(request: Request, context: { params: Promise<{ clientId: string }> }) {
   try {
@@ -30,18 +31,19 @@ export async function GET(request: Request, context: { params: Promise<{ clientI
   }
 }
 
-// { photoAccess?: boolean, reminders?: boolean }
+// { photoAccess?: boolean, reminders?: boolean, completedEmails?: boolean }
 export async function PATCH(request: Request, context: { params: Promise<{ clientId: string }> }) {
   try {
     const a = await admin(request)
     if (a.response) return a.response
     const { clientId } = await context.params
     const body = await request.json().catch(() => null)
-    const data: { portalPhotoAccess?: boolean; portalReminders?: boolean } = {}
+    const data: { portalPhotoAccess?: boolean; portalReminders?: boolean; portalCompletedEmails?: boolean } = {}
     if (typeof body?.photoAccess === 'boolean') data.portalPhotoAccess = body.photoAccess
     if (typeof body?.reminders === 'boolean') data.portalReminders = body.reminders
+    if (typeof body?.completedEmails === 'boolean') data.portalCompletedEmails = body.completedEmails
     if (Object.keys(data).length === 0) {
-      return NextResponse.json({ error: 'photoAccess or reminders must be true or false' }, { status: 400 })
+      return NextResponse.json({ error: 'photoAccess, reminders or completedEmails must be true or false' }, { status: 400 })
     }
 
     const exists = await prisma.client.findUnique({ where: { id: clientId }, select: { id: true } })

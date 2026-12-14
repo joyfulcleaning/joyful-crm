@@ -706,3 +706,14 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .cal-prop{margin-left:auto;min-width:0}
 .jp .cal-prop .fsel-m{left:auto;right:0}
 @media (max-width:860px){.jp .cal-prop{margin-left:0;flex:1 1 100%}}
+/* Service page: note and photos full width under the two columns. */
+.jp .stack.below{margin-top:20px}
+.jp .stack.below:empty{display:none}
+.jp .svc-note{white-space:pre-wrap;color:var(--ink);font-size:15px;line-height:1.55}
+.jp .gal-groups{display:flex;flex-direction:column;gap:18px}
+.jp .gal-h{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:8px}
+.jp .gal-h span{display:inline-block;margin-left:6px;min-width:20px;padding:1px 7px;border-radius:999px;background:var(--lav);color:var(--indigo);font-size:11px;text-align:center;letter-spacing:0}
+.jp .gal.wide{grid-template-columns:repeat(6,minmax(0,1fr))}
+@media (max-width:1100px){.jp .gal.wide{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (max-width:900px){.jp .gal.wide{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:520px){.jp .gal.wide{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}

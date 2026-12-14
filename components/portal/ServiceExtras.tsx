@@ -7,20 +7,32 @@ import type { PortalServiceView } from '@/lib/portal/services'
 
 type Photo = { id: string; type: string; thumb: string; full: string }
 
-// Completion photos and the rating, shown once a service is completed or
-// invoiced. Photos only when Joyful turned photo access on for the property.
-export default function ServiceExtras({ service }: { service: PortalServiceView }) {
-  const done = service.status === 'done' || service.status === 'invoiced'
-  if (!done) return null
+// The pieces of a service page that come from Joyful after the visit: the
+// rating (right column), Joyful's note and the completion photos (full width
+// below, so many photos read as rows instead of one tall column). Photos only
+// when Joyful turned photo access on for the property.
+
+const isDone = (s: PortalServiceView) => s.status === 'done' || s.status === 'invoiced'
+
+export function ServiceNote({ service }: { service: PortalServiceView }) {
+  if (!service.note) return null
   return (
-    <>
-      <ServicePhotos service={service} />
-      <RateService service={service} />
-    </>
+    <section className="card">
+      <div className="ch"><h3>Note from Joyful</h3></div>
+      <p className="svc-note">{service.note}</p>
+    </section>
   )
 }
 
-function ServicePhotos({ service }: { service: PortalServiceView }) {
+export function ServiceRating({ service }: { service: PortalServiceView }) {
+  return isDone(service) ? <RateService service={service} /> : null
+}
+
+export function ServicePhotos({ service }: { service: PortalServiceView }) {
+  return isDone(service) ? <Photos service={service} /> : null
+}
+
+function Photos({ service }: { service: PortalServiceView }) {
   const [photos, setPhotos] = useState<Photo[] | null>(null)
   const [lb, setLb] = useState(-1)
 
@@ -47,14 +59,24 @@ function ServicePhotos({ service }: { service: PortalServiceView }) {
       ) : photos.length === 0 ? (
         <div className="lock"><Icon n="cam" />No photos were added to this service.</div>
       ) : (
-        <div className="gal">
-          {photos.map((p, i) => (
-            <button key={p.id} onClick={() => setLb(i)} aria-label={`Open ${p.type} photo ${i + 1}`} style={{ position: 'relative' }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.thumb} alt={`${p.type === 'before' ? 'Before' : 'After'} photo ${i + 1}`} loading="lazy" />
-              <span className="ph-tag">{p.type === 'before' ? 'Before' : 'After'}</span>
-            </button>
-          ))}
+        <div className="gal-groups">
+          {(['before', 'after'] as const).map(kind => {
+            const group = photos.map((p, i) => ({ p, i })).filter(x => x.p.type === kind)
+            if (group.length === 0) return null
+            return (
+              <div key={kind}>
+                <div className="gal-h">{kind === 'before' ? 'Before' : 'After'} <span>{group.length}</span></div>
+                <div className="gal wide">
+                  {group.map(({ p, i }) => (
+                    <button key={p.id} onClick={() => setLb(i)} aria-label={`Open ${p.type} photo ${i + 1}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.thumb} alt={`${kind === 'before' ? 'Before' : 'After'} photo ${i + 1}`} loading="lazy" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
       {photos && lb >= 0 && photos[lb] && (

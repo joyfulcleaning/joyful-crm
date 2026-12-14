@@ -672,6 +672,29 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
             )}
           </div>
 
+          {/* The office's note to the client: shown on this service in the
+              Client Portal and in the "completed" email. Admins only. */}
+          {(isAdmin || data.completionNotes) && (
+            <div>
+              <label className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5">Note for the client</label>
+              {editing && isAdmin ? (
+                <>
+                  <textarea
+                    value={form.completionNotes || ''}
+                    onChange={e => set('completionNotes', e.target.value)}
+                    rows={2}
+                    maxLength={2000}
+                    placeholder="e.g. Found a leak under the kitchen sink — please check."
+                    className="w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] placeholder-[var(--muted)] focus:outline-none focus:border-[var(--accent)] resize-none"
+                  />
+                  <p className="text-[10px] text-[var(--muted)] mt-1">The client sees this in the Client Portal and in the “Service completed” email.</p>
+                </>
+              ) : (
+                <div className="text-xs text-[var(--muted)] whitespace-pre-wrap">{data.completionNotes || '—'}</div>
+              )}
+            </div>
+          )}
+
           {/* Day-before reminder. Editable like every other field here (Edit →
               toggle → Save); in view mode it just reports where it stands, so
               you can tell at a glance whether the client will be reminded. */}

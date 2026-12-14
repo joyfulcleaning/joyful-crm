@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import Icon from './Icon'
 import ChangeModal from './ChangeModal'
-import ServiceExtras from './ServiceExtras'
+import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalServiceView } from '@/lib/portal/services'
 
@@ -87,8 +87,13 @@ export default function ServiceDetail({ s, today }: { s: PortalServiceView; toda
           </section>
         </div>
         <div className="stack">
-          <ServiceExtras service={s} />
+          <ServiceRating service={s} />
         </div>
+      </div>
+      {/* Full width below, so a long set of photos reads as rows. */}
+      <div className="stack below">
+        <ServiceNote service={s} />
+        <ServicePhotos service={s} />
       </div>
 
       {modal && (

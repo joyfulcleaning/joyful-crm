@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import ChangeModal from './ChangeModal'
-import ServiceExtras from './ServiceExtras'
+import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalRequestDetail } from '@/lib/portal/requests'
 
@@ -188,9 +188,9 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
               </div>
             </section>
           )}
-          {r.service && <ServiceExtras service={r.service} />}
         </div>
         <div className="stack">
+          {r.service && <ServiceRating service={r.service} />}
           <section className="card">
             <div className="ch"><h3>Activity</h3></div>
             <div className="tl">
@@ -211,6 +211,12 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
           )}
         </div>
       </div>
+      {r.service && (
+        <div className="stack below">
+          <ServiceNote service={r.service} />
+          <ServicePhotos service={r.service} />
+        </div>
+      )}
 
       {modal && (
         <ChangeModal

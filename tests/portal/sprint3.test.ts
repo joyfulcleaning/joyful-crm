@@ -23,6 +23,7 @@ import { requestServiceChange } from '@/lib/portal/request-actions'
 import { addDaysYmd, todayYmd, ymdToDate } from '@/lib/portal/dates'
 import { GET as pdfRoute } from '@/app/api/portal/invoices/[id]/pdf/route'
 import { GET as remindersCron } from '@/app/api/cron/portal-reminders/route'
+import { emailPortalCompleted } from '@/lib/portal/completed-email'
 import type { PortalPrincipal } from '@/lib/portal/session'
 
 type Row = Record<string, any>
@@ -88,8 +89,8 @@ function makeDb() {
     },
     portalUserClient: {
       findMany: async ({ where }: any) => t.portalUsers
-        .filter(u => u.clientId === where.clientId && u.status === 'active' && u.notifyEmail)
-        .map(u => ({ portalUser: { name: u.name, email: u.email } })),
+        .filter(u => u.clientId === where.clientId && u.status === 'active' && (where.portalUser?.notifyEmail === undefined || u.notifyEmail))
+        .map(u => ({ portalUser: { name: u.name, email: u.email, notifyEmail: u.notifyEmail } })),
     },
     portalReminder: {
       create: async ({ data }: any) => {
@@ -311,3 +312,43 @@ describe('day-before reminder', () => {
     expect(state.emails[0].html).not.toContain('as soon as Joyful publishes')
   })
 })
+
+describe('service completed email', () => {
+  beforeEach(() => {
+    state.db._t.portalUsers.push(
+      { clientId: 'prop-A', name: 'Nathasha Test', email: 'n@example.com', status: 'active', notifyEmail: true },
+      { clientId: 'prop-A', name: 'Muted', email: 'muted@example.com', status: 'active', notifyEmail: false },
+      { clientId: 'prop-A', name: 'Gone', email: 'gone@example.com', status: 'disabled', notifyEmail: true },
+    )
+    state.db._t.services.push(svc('s1', { status: 'completed', serviceDate: day(0), completionNotes: 'Leak under the kitchen sink.' }))
+  })
+
+  it('nothing until Joyful turns it on for the property', async () => {
+    expect(await emailPortalCompleted('s1')).toBe(0)
+    expect(state.emails).toHaveLength(0)
+  })
+
+  it('emails the portal users (their own email) who keep email on, with Joyful’s note', async () => {
+    state.db._t.clients.get('prop-A').portalCompletedEmails = true
+    expect(await emailPortalCompleted('s1')).toBe(1)
+    expect(state.emails.map(e => e.to)).toEqual(['n@example.com'])
+    expect(state.emails[0].subject).toBe('Completed: Standard Clean, unit 7B — Nathasha Salcedo')
+    expect(state.emails[0].html).toContain('Leak under the kitchen sink.')
+    expect(state.emails[0].html).toContain('before and after photos')
+    // The muted user is recorded as skipped, not emailed.
+    expect(state.db._t.events.filter((e: Row) => e.kind === 'email').map((e: Row) => [e.emailTo, e.emailStatus]))
+      .toEqual([['n@example.com', 'sent'], ['muted@example.com', 'skipped']])
+  })
+
+  it('never for a service that is not completed', async () => {
+    state.db._t.clients.get('prop-A').portalCompletedEmails = true
+    state.db._t.services[0].status = 'pending'
+    expect(await emailPortalCompleted('s1')).toBe(0)
+  })
+
+  it('shows the note on the service in the portal', async () => {
+    const [s] = await listPortalServices(user())
+    expect(s.note).toBe('Leak under the kitchen sink.')
+  })
+})
+
