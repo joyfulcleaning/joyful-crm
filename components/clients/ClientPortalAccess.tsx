@@ -1,17 +1,21 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
 import ConfirmModal from '@/components/modals/ConfirmModal'
 import TempPasswordModal, { TempPasswordResult } from './TempPasswordModal'
+import PortalUserModal, { type PortalUserRow, type PropertyRow } from './PortalUserModal'
 import { fetchJsonOrThrow } from '@/lib/fetchJson'
 import { useI18n } from '@/lib/i18n'
 
 // "Client Portal access" section of a client's profile (admins only): who from
 // this property can sign in — name, work email (their login), work phone —
 // plus a temporary password Joyful hands over. Saves on its own, independent
-// of the profile's Edit / Save.
+// of the profile's Edit / Save. One account can cover several properties:
+// typing a name or email that already has access suggests adding that account
+// here, the row names the person's other properties, and Edit opens the full
+// editor (every property, which one is primary).
 
 type Access = {
   id: string
@@ -31,7 +35,7 @@ const labelCls = 'text-[10px] font-bold text-[var(--muted)] uppercase tracking-w
 
 const errMsg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-export default function ClientPortalAccess({ clientId }: { clientId: string }) {
+export default function ClientPortalAccess({ clientId, onOpenClient }: { clientId: string; onOpenClient?: (id: string) => void }) {
   const { t } = useI18n()
   const P = t.portalAdmin
   const { data: session } = useSession()
@@ -46,12 +50,30 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
   const [temp, setTemp] = useState<TempPasswordResult | null>(null)
   const [resetTarget, setResetTarget] = useState<Access | null>(null)
   const [removeTarget, setRemoveTarget] = useState<Access | null>(null)
+  // Every portal account and property, for the suggestions and the editor.
+  const [directory, setDirectory] = useState<{ users: PortalUserRow[]; properties: PropertyRow[] } | null>(null)
+  const [editing, setEditing] = useState<PortalUserRow | null>(null)
 
   function load() {
     fetchJsonOrThrow(`/api/portal-users?clientId=${encodeURIComponent(clientId)}`)
       .then(data => { setPeople(Array.isArray(data?.users) ? data.users : []); setError(null) })
       .catch(err => setError(errMsg(err) || P.loadError))
+    fetchJsonOrThrow('/api/portal-users')
+      .then(data => setDirectory({ users: Array.isArray(data?.users) ? data.users : [], properties: Array.isArray(data?.properties) ? data.properties : [] }))
+      .catch(() => setDirectory(null))
   }
+
+  // Accounts that already exist elsewhere and match what's being typed.
+  const matches = useMemo(() => {
+    if (!form || form.id || !directory) return []
+    const email = form.email.trim().toLowerCase()
+    const name = form.name.trim().toLowerCase()
+    if (email.length < 3 && name.length < 3) return []
+    return directory.users
+      .filter(u => u.status !== 'disabled' && !u.clients.some(c => c.clientId === clientId))
+      .filter(u => (email.length >= 3 && u.email.toLowerCase().includes(email)) || (name.length >= 3 && u.name.toLowerCase().includes(name)))
+      .slice(0, 5)
+  }, [form, directory, clientId])
 
   useEffect(() => {
     if (isAdmin) load()
@@ -60,28 +82,39 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
 
   if (!isAdmin) return null
 
+  // Same POST as a new person: an email that already has an account gets this
+  // property added, keeping the password.
+  async function addExisting(u: PortalUserRow) {
+    setSaving(true); setError(null); setNotice(null)
+    try {
+      const data = await fetchJsonOrThrow('/api/portal-users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: u.name, role: u.role, email: u.email, phone: u.phone, clientIds: [clientId], primaryClientId: clientId }),
+      })
+      setNotice(P.linkedExisting(data?.user?.email ?? u.email))
+      setForm(null)
+      load()
+    } catch (err) {
+      setError(errMsg(err))
+    }
+    setSaving(false)
+  }
+
   async function save() {
     if (!form) return
     setSaving(true); setError(null); setNotice(null)
     try {
-      if (form.id) {
-        await fetchJsonOrThrow(`/api/portal-users/${form.id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: form.name, role: form.role || null, email: form.email, phone: form.phone || null }),
-        })
-      } else {
-        const data = await fetchJsonOrThrow('/api/portal-users', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: form.name, role: form.role || null, email: form.email, phone: form.phone || null,
-            clientIds: [clientId], primaryClientId: clientId, temporaryPassword: form.temp || null,
-          }),
-        })
-        if (data?.temporaryPassword) setTemp({ email: data.user?.email ?? form.email, temporaryPassword: data.temporaryPassword })
-        else if (data?.linkedExisting) setNotice(P.linkedExisting(data.user?.email ?? form.email))
-      }
+      const data = await fetchJsonOrThrow('/api/portal-users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: form.name, role: form.role || null, email: form.email, phone: form.phone || null,
+          clientIds: [clientId], primaryClientId: clientId, temporaryPassword: form.temp || null,
+        }),
+      })
+      if (data?.temporaryPassword) setTemp({ email: data.user?.email ?? form.email, temporaryPassword: data.temporaryPassword })
+      else if (data?.linkedExisting) setNotice(P.linkedExisting(data.user?.email ?? form.email))
       setForm(null)
       load()
     } catch (err) {
@@ -165,6 +198,23 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
               </div>
             )}
           </div>
+          {matches.length > 0 && (
+            <div className="rounded-lg border border-[var(--accent)] bg-[var(--surface)] p-3 space-y-2">
+              <p className="text-[11px] text-[var(--text)]">{P.existingMatches}</p>
+              {matches.map(u => (
+                <div key={u.id} className="flex items-center gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-xs font-semibold text-[var(--text)] truncate">{u.name}{u.role && <span className="font-normal text-[var(--muted)]"> · {u.role}</span>}</div>
+                    <div className="text-[11px] text-[var(--muted2)] truncate">{u.email} · {u.clients.map(c => c.client.name).join(', ')}</div>
+                  </div>
+                  <button type="button" onClick={() => addExisting(u)} disabled={saving}
+                    className="flex-shrink-0 px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold hover:opacity-90 disabled:opacity-50">
+                    {P.addToProperty}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex justify-end gap-2">
             <button onClick={() => { setForm(null); setError(null) }}
               className="px-3 py-1.5 rounded-lg border border-[var(--border)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--text)]">
@@ -183,7 +233,7 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
       {people !== null && people.length > 0 && (
         <div className="space-y-2">
           {people.map(p => {
-            const others = p.clients.filter(c => c.clientId !== clientId).length
+            const others = p.clients.filter(c => c.clientId !== clientId)
             const status = p.status === 'disabled' ? 'disabled' : p.mustChangePassword ? 'mustChange' : 'active'
             const statusLabel = { active: P.statusActive, mustChange: P.statusMustChange, disabled: P.statusDisabled }[status]
             const statusColor = { active: '#38d9a9', mustChange: '#f59e0b', disabled: '#f87171' }[status]
@@ -196,12 +246,22 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
                   <div className="text-[11px] text-[var(--muted2)] break-all">{p.email}{p.phone ? ` · ${p.phone}` : ''}</div>
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-[10px] font-semibold" style={{ color: statusColor }}>● {statusLabel}</span>
-                    {others > 0 && <span className="text-[10px] text-[var(--muted)]">{P.otherProperties(others)}</span>}
                   </div>
+                  {others.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 mt-1 text-[10px] text-[var(--muted)]">
+                      <span>{P.alsoAt}</span>
+                      {others.map(o => onOpenClient
+                        ? <button key={o.clientId} type="button" onClick={() => onOpenClient(o.clientId)}
+                            className="px-1.5 py-0.5 rounded-md border border-[var(--border)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors">
+                            {o.isPrimary && '★ '}{o.client.name}
+                          </button>
+                        : <span key={o.clientId} className="px-1.5 py-0.5 rounded-md border border-[var(--border)] text-[var(--text)]">{o.isPrimary && '★ '}{o.client.name}</span>)}
+                    </div>
+                  )}
                 </div>
                 <div className="flex items-center gap-1 flex-shrink-0">
-                  <SmallBtn title={P.edit} disabled={busyId === p.id}
-                    onClick={() => { setForm({ id: p.id, name: p.name, role: p.role ?? '', email: p.email, phone: p.phone ?? '', temp: '' }); setNotice(null) }}>
+                  <SmallBtn title={P.edit} disabled={busyId === p.id || !directory}
+                    onClick={() => { setEditing(directory?.users.find(u => u.id === p.id) ?? null); setNotice(null); setForm(null) }}>
                     <Pencil size={12} />
                   </SmallBtn>
                   {p.status !== 'disabled' && (
@@ -216,6 +276,14 @@ export default function ClientPortalAccess({ clientId }: { clientId: string }) {
       )}
 
       {temp && <TempPasswordModal result={temp} onClose={() => setTemp(null)} />}
+      {editing && directory && (
+        <PortalUserModal
+          user={editing}
+          properties={directory.properties}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); load() }}
+        />
+      )}
       <ConfirmModal
         open={!!resetTarget}
         title={P.resetTitle}

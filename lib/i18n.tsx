@@ -1211,6 +1211,9 @@ const en = {
     removeTitle:         'Remove portal access',
     removeMessage:       (name: string) => `${name} will no longer see this property in the portal. If it was their only property, their portal account is disabled.`,
     otherProperties:     (n: number) => `+${n} other propert${n === 1 ? 'y' : 'ies'}`,
+    alsoAt:              'Also at:',
+    existingMatches:     'Already has portal access — add them to this property instead of creating a second account:',
+    addToProperty:       'Add to this property',
   },
 
   views: {
@@ -3631,6 +3634,9 @@ const es: typeof en = {
     removeTitle:         'Quitar acceso al portal',
     removeMessage:       (name: string) => `${name} dejará de ver esta propiedad en el portal. Si era su única propiedad, su cuenta del portal se desactiva.`,
     otherProperties:     (n: number) => `+${n} propiedad${n === 1 ? '' : 'es'} más`,
+    alsoAt:              'También en:',
+    existingMatches:     'Ya tiene acceso al portal — agrégalo a esta propiedad en vez de crear otra cuenta:',
+    addToProperty:       'Agregar a esta propiedad',
   },
 
   views: {

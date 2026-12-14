@@ -880,7 +880,7 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
 
         {tab === 'portal' && portal && (
           <div className="space-y-4">
-            <div className={`${CARD} p-4`}><ClientPortalAccess clientId={c.id} /></div>
+            <div className={`${CARD} p-4`}><ClientPortalAccess clientId={c.id} onOpenClient={onSelect} /></div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
               <div className={CARD}>
                 <div className={CARD_HEAD}>
