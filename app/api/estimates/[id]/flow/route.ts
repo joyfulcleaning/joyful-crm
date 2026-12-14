@@ -5,6 +5,7 @@ import { getAuthUser } from '@/lib/mobile-auth'
 import { sendPlainEmail } from '@/lib/email'
 import { appendEvent, asLang, ensurePublicToken, estimateLink } from '@/lib/estimate-flow'
 import { proposalEmail } from '@/lib/estimate-emails'
+import { DECLINED_ON_WEBSITE_ERROR, declinedOnWebsite } from '@/lib/sms-consent'
 
 // POST /api/estimates/[id]/flow  { action, ... }
 //
@@ -40,6 +41,7 @@ export async function POST(
         const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : ''
         const via = body.via === 'sms' ? 'sms' : 'email'
         if (via === 'email' && !est.clientEmail) return fail('This estimate has no email. Send it by text instead.')
+        if (via === 'sms' && await declinedOnWebsite(est.clientPhone)) return fail(DECLINED_ON_WEBSITE_ERROR, 409)
 
         const lang = asLang(body.lang ?? est.lang)
         const token = await ensurePublicToken(est.id, est.publicToken)

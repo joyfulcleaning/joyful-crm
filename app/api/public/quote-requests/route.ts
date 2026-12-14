@@ -60,7 +60,8 @@ export async function POST(request: Request) {
       }
     }
 
-    const { status, body: result } = await createQuoteRequest({ ...body, sourceIp: ip })
+    // The user agent goes with the IP as part of the SMS consent record.
+    const { status, body: result } = await createQuoteRequest({ ...body, sourceIp: ip, sourceUserAgent: request.headers.get('user-agent') })
     return NextResponse.json(result, { status, headers })
   } catch (error) {
     console.error('POST /api/public/quote-requests error:', error)

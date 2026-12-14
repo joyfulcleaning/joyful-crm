@@ -5,6 +5,7 @@ import { getAuthUser } from '@/lib/mobile-auth'
 import { sendPlainEmail } from '@/lib/email'
 import { asLang, ymd } from '@/lib/estimate-flow'
 import { visitConfirmation } from '@/lib/estimate-emails'
+import { DECLINED_ON_WEBSITE_ERROR, declinedOnWebsite } from '@/lib/sms-consent'
 
 // POST /api/estimate-visits/[id]/confirm  { via: 'email' | 'sms', lang?, updated? }
 //
@@ -42,6 +43,8 @@ export async function POST(
       await sendPlainEmail(to, msg.subject, msg.html)
     } else if (!(visit.phone || visit.client?.phone)) {
       return NextResponse.json({ error: 'This visit has no phone number.' }, { status: 400 })
+    } else if (await declinedOnWebsite(visit.phone || visit.client?.phone)) {
+      return NextResponse.json({ error: DECLINED_ON_WEBSITE_ERROR, code: 'no_consent' }, { status: 409 })
     }
 
     await prisma.estimateVisit.update({

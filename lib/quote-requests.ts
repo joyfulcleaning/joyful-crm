@@ -3,7 +3,21 @@ import { normalizePhone } from '@/lib/phone'
 import { sendPlainEmail } from '@/lib/email'
 import { sendPushToRoles, pendingRequestCount, REQUEST_SOUND, REQUEST_THREAD } from '@/lib/push'
 
-async function notifyAdminOfQuoteRequest(request: { id: string; summary: string; callerName: string | null; callerPhone: string | null; callerEmail: string | null }) {
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+// The Business form's extra fields and the SMS consent, for the office email.
+function extraLines(p: Record<string, unknown>): string {
+  const lines: string[] = []
+  if (p.companyName) lines.push(`<b>Company:</b> ${esc(p.companyName)}`)
+  if (p.propertyName) lines.push(`<b>Property:</b> ${esc(p.propertyName)}`)
+  if (p.units != null) lines.push(`<b>Units:</b> ${esc(p.units)}`)
+  if (p.turnoversPerMonth != null) lines.push(`<b>Turnovers per month:</b> ${esc(p.turnoversPerMonth)}`)
+  if (p.smsConsent === true) lines.push('<b>Texts:</b> agreed on the form')
+  if (p.smsConsent === false) lines.push('<b>Texts:</b> did NOT agree — call or email only')
+  return lines.length ? `<br/>${lines.join('<br/>')}` : ''
+}
+
+async function notifyAdminOfQuoteRequest(request: { id: string; summary: string; callerName: string | null; callerPhone: string | null; callerEmail: string | null; payload: unknown }) {
   try {
     const [emailSetting, toggleSetting] = await Promise.all([
       prisma.setting.findUnique({ where: { key: 'biz.email' } }),
@@ -16,7 +30,7 @@ async function notifyAdminOfQuoteRequest(request: { id: string; summary: string;
         `New quote request: ${request.summary}`,
         `<p>Someone requested a quote on the website.</p>
          <p><b>From:</b> ${request.callerName || 'Unknown'} ${request.callerPhone || ''} ${request.callerEmail || ''}<br/>
-         <b>Details:</b> ${request.summary}</p>
+         <b>Details:</b> ${request.summary}${extraLines((request.payload ?? {}) as Record<string, unknown>)}</p>
          <p><a href="https://joyful-crm.vercel.app/ai-requests">Review in the CRM</a></p>`
       )
     }
@@ -40,10 +54,40 @@ export type CreateQuoteRequestArgs = {
   serviceNeeded?: unknown
   preferredDate?: unknown
   notes?: unknown
+  // Business form only.
+  companyName?: unknown
+  propertyName?: unknown
+  units?: unknown
+  turnoversPerMonth?: unknown
+  // The website's SMS consent checkbox (unchecked by default) and the exact
+  // words next to it. Kept as proof for Twilio/10DLC. A form from before the
+  // checkbox sends neither: smsConsent stays null ("not asked"), not false.
+  smsConsent?: unknown
+  smsConsentText?: unknown
   sourceIp?: string | null
+  sourceUserAgent?: string | null
 }
 
-const str = (v: unknown) => typeof v === 'string' ? v.trim() : ''
+const str = (v: unknown, max = 500) => typeof v === 'string' ? v.trim().slice(0, max) : ''
+
+// "12", 12 → 12; "10-15" stays as typed; anything else → null.
+function countOrText(v: unknown): number | string | null {
+  if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v
+  const s = str(v, 40)
+  if (!s) return null
+  return /^\d+$/.test(s) ? Number(s) : s
+}
+
+// Checkbox values as forms send them: true/"true"/"on"/"yes"/"1", and their
+// opposites. Absent → null.
+function consentOf(v: unknown): boolean | null {
+  if (typeof v === 'boolean') return v
+  if (typeof v === 'number') return v === 1 ? true : v === 0 ? false : null
+  const s = str(v, 10).toLowerCase()
+  if (['true', 'on', 'yes', '1'].includes(s)) return true
+  if (['false', 'off', 'no', '0'].includes(s)) return false
+  return null
+}
 
 export async function createQuoteRequest(args: CreateQuoteRequestArgs): Promise<{ status: number; body: any }> {
   const name = str(args.name)
@@ -53,12 +97,19 @@ export async function createQuoteRequest(args: CreateQuoteRequestArgs): Promise<
   const city = str(args.city)
   const serviceNeeded = str(args.serviceNeeded)
   const preferredDate = str(args.preferredDate)
-  const notes = str(args.notes)
+  const notes = str(args.notes, 5000)
+  const companyName = str(args.companyName)
+  const propertyName = str(args.propertyName)
+  const units = countOrText(args.units)
+  const turnoversPerMonth = countOrText(args.turnoversPerMonth)
+  const smsConsent = consentOf(args.smsConsent)
+  const smsConsentText = str(args.smsConsentText, 1000)
 
   if (!name) return { status: 400, body: { error: 'name is required' } }
   if (!phone && !email) return { status: 400, body: { error: 'phone or email is required' } }
 
-  const summary = `${name} wants a quote${serviceNeeded ? ` for ${serviceNeeded}` : ''}${city ? ` in ${city}` : ''}`
+  const business = propertyName || companyName
+  const summary = `${name}${business ? ` (${business})` : ''} wants a quote${serviceNeeded ? ` for ${serviceNeeded}` : ''}${city ? ` in ${city}` : ''}`
 
   const aiRequest = await prisma.aiRequest.create({
     data: {
@@ -74,7 +125,16 @@ export async function createQuoteRequest(args: CreateQuoteRequestArgs): Promise<
         serviceNeeded: serviceNeeded || null,
         preferredDate: preferredDate || null,
         notes: notes || null,
+        companyName: companyName || null,
+        propertyName: propertyName || null,
+        units,
+        turnoversPerMonth,
+        smsConsent,
+        // What they agreed to and when: the server's clock, not the browser's.
+        smsConsentText: smsConsent === null ? null : smsConsentText || null,
+        smsConsentAt: smsConsent === null ? null : new Date().toISOString(),
         sourceIp: args.sourceIp || null,
+        sourceUserAgent: args.sourceUserAgent ? args.sourceUserAgent.slice(0, 300) : null,
       },
     },
   })
