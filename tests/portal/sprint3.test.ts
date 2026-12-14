@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; subject: string }[], pushes: [] as string[], user: null as any }))
+const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; subject: string; html: string }[], pushes: [] as string[], user: null as any }))
 vi.mock('@/lib/prisma', () => ({ get prisma() { return state.db } }))
-vi.mock('@/lib/email', () => ({ sendPlainEmail: async (to: string, subject: string) => { state.emails.push({ to, subject }) } }))
+vi.mock('@/lib/email', () => ({ sendPlainEmail: async (to: string, subject: string, html: string) => { state.emails.push({ to, subject, html }) } }))
 vi.mock('@/lib/push', () => ({ sendPushToRoles: async (_k: string, title: string) => { state.pushes.push(title) }, REQUEST_SOUND: 'x', REQUEST_THREAD: 'y', pendingRequestCount: async () => 0 }))
 vi.mock('@/lib/cron-auth', () => ({ rejectUnauthorizedCron: () => null }))
 vi.mock('@/lib/invoice-pdf', () => ({ generateInvoicePDF: async () => Buffer.from('%PDF-fake') }))
@@ -44,6 +44,8 @@ function makeDb() {
     events: [] as Row[],
     reminders: [] as Row[],
     portalUsers: [] as Row[],
+    // Days whose staff calendar Joyful published (CRM → Publish schedule).
+    published: [] as Date[],
   }
   const shape = (s: Row) => ({
     ...s,
@@ -95,6 +97,9 @@ function makeDb() {
         t.reminders.push(data); return data
       },
     },
+    publishedSchedule: {
+      findMany: async ({ where }: any) => t.published.filter(d => !where?.date?.gt || d > where.date.gt).map(date => ({ date })),
+    },
     setting: { findUnique: async ({ where }: any) => (where.key === 'biz.email' ? { value: 'office@joyful.test' } : null) },
     $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(db),
   }
@@ -129,9 +134,21 @@ describe('all services of the property', () => {
     t.services.push(svc('s1'), svc('s2', { clientId: 'prop-B' }), svc('s3', { type: 'Cancellation Fee' }), svc('s4', { serviceDate: day(-120) }))
     const list = await listPortalServices(user())
     expect(list.map(s => s.id)).toEqual(['s1'])
-    expect(list[0]).toMatchObject({ reference: '#7001', request: null, status: 'scheduled', time: '9:00 AM' })
+    expect(list[0]).toMatchObject({ reference: '#7001', request: null, status: 'scheduled', time: '', timePending: true })
     const raw = JSON.stringify(list)
     for (const secret of ['INTERNAL NOTE', 'CREW NOTE', '4321', '115', 'basePrice', 'total']) expect(raw).not.toContain(secret)
+  })
+
+  it('hides the time of a later day until Joyful publishes that day’s calendar', async () => {
+    const t = state.db._t
+    t.services.push(svc('s0', { serviceDate: day(0), serviceTime: '08:00' }), svc('s1', { serviceDate: day(1) }), svc('s2', { serviceDate: day(2) }), svc('sp', { serviceDate: day(-2), status: 'completed' }))
+    const before = Object.fromEntries((await listPortalServices(user())).map(s => [s.id, [s.time, s.timePending]]))
+    expect(before).toEqual({ sp: ['9:00 AM', false], s0: ['8:00 AM', false], s1: ['', true], s2: ['', true] })
+    expect(JSON.stringify(await getPortalService(user(), 's1'))).not.toContain('9:00')
+
+    t.published.push(day(1))
+    const after = Object.fromEntries((await listPortalServices(user())).map(s => [s.id, [s.time, s.timePending]]))
+    expect(after).toMatchObject({ s1: ['9:00 AM', false], s2: ['', true] })
   })
 
   it('another property’s service is 403', async () => {
@@ -278,5 +295,19 @@ describe('day-before reminder', () => {
     const again = await (await remindersCron(req)).json()
     expect(again).toMatchObject({ sent: 0, skipped: 1 })
     expect(state.emails).toHaveLength(1)
+  })
+
+  it('leaves the time out until tomorrow’s calendar is published', async () => {
+    const req = new Request('http://x/api/cron/portal-reminders')
+    await remindersCron(req)
+    expect(state.emails[0].html).not.toContain('9:00 AM')
+    expect(state.emails[0].html).toContain('as soon as Joyful publishes')
+
+    state.emails = []
+    state.db._t.reminders = []
+    state.db._t.published.push(day(1))
+    await remindersCron(req)
+    expect(state.emails[0].html).toContain('9:00 AM')
+    expect(state.emails[0].html).not.toContain('as soon as Joyful publishes')
   })
 })

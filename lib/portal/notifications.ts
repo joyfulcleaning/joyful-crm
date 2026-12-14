@@ -4,6 +4,7 @@ import { portalClientIds } from './auth'
 import { addDaysYmd, dateToYmd, formatTime, formatYmd, todayYmd, ymdToDate } from './dates'
 import { reference } from './request-status'
 import { CLIENT_PHOTO_TYPES } from './services'
+import { loadTimeGate } from './time-visibility'
 
 // ─── The portal bell ──────────────────────────────────────────────────────────
 // Built from what already exists — Joyful's answers on requests, services
@@ -31,7 +32,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
   const since = new Date(now.getTime() - 30 * 86_400_000)
   const today = todayYmd(now)
 
-  const [events, completed, tomorrow] = await Promise.all([
+  const [events, completed, tomorrow, showTime] = await Promise.all([
     prisma.portalEvent.findMany({
       where: {
         actor: 'joyful', internal: false, kind: { in: EVENT_KINDS }, createdAt: { gte: since },
@@ -58,12 +59,16 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
       select: { id: true, unit: true, type: true, serviceTime: true, client: { select: { name: true } }, portalRequest: { select: { id: true } } },
       take: 30,
     }),
+    loadTimeGate(today),
   ])
 
   const out: Omit<PortalNotification, 'unread'>[] = []
   for (const e of events) {
     const d = (e.data ?? {}) as Record<string, unknown>
-    const when = typeof d.date === 'string' ? formatYmd(d.date) + (typeof d.time === 'string' ? ', ' + formatTime(d.time) : '') : ''
+    // Times of confirmed dates wait for that day's published calendar; a
+    // proposal is Joyful's own offer and keeps its time.
+    const timeOk = e.kind === 'date_proposed' || (typeof d.date === 'string' && showTime(d.date))
+    const when = typeof d.date === 'string' ? formatYmd(d.date) + (typeof d.time === 'string' && timeOk ? ', ' + formatTime(d.time) : '') : ''
     const unit = e.request?.unit ?? e.changeRequest?.service.unit ?? ''
     const type = e.request?.serviceType ?? e.changeRequest?.service.type ?? ''
     const path = e.request ? `/requests/${e.request.id}` : e.changeRequest ? `/services/${e.changeRequest.serviceId}` : '/requests'
@@ -92,7 +97,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
   for (const s of tomorrow) {
     out.push({
       id: `tmw-${s.id}-${today}`, kind: 'reminder', title: 'Reminder: service tomorrow',
-      text: [s.type, s.client.name, s.unit, formatTime(s.serviceTime)].filter(Boolean).join(' · '),
+      text: [s.type, s.client.name, s.unit, showTime(addDaysYmd(today, 1)) ? formatTime(s.serviceTime) : ''].filter(Boolean).join(' · '),
       path: s.portalRequest ? `/requests/${s.portalRequest.id}` : `/services/${s.id}`,
       at: (morning < now ? morning : now).toISOString(),
     })
@@ -111,7 +116,8 @@ export function unreadCount(list: PortalNotification[]): number {
   return list.filter(n => n.unread).length
 }
 
-// For the reminder email.
-export function serviceWhen(date: Date, time: string): string {
-  return formatYmd(dateToYmd(date), { weekday: 'long', month: 'long', day: 'numeric' }) + (formatTime(time) ? ` at ${formatTime(time)}` : '')
+// For the reminder email; the time only when that day's calendar is published.
+export function serviceWhen(date: Date, time: string, showTime: boolean): string {
+  const t = showTime ? formatTime(time) : ''
+  return formatYmd(dateToYmd(date), { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at ${t}` : '')
 }

@@ -14,6 +14,7 @@ import {
 } from './request-status'
 import { clientActor, recordEvent } from './events'
 import { getPortalService, type PortalServiceView } from './services'
+import { loadTimeGate, type TimeGate } from './time-visibility'
 
 // ─── Client Portal requests: create, list, read ───────────────────────────────
 
@@ -211,6 +212,8 @@ export type PortalRequestSummary = {
   date: string
   dateLabel: string
   time: string
+  // The service's time is hidden until Joyful publishes that day's calendar.
+  timePending: boolean
   status: PortalStatusKey
   statusLabel: string
   statusCls: string
@@ -218,12 +221,13 @@ export type PortalRequestSummary = {
   createdAt: string
 }
 
-function summarize(r: RequestRow): PortalRequestSummary {
+function summarize(r: RequestRow, showTime: TimeGate): PortalRequestSummary {
   const status = portalStatusOf(r, r.service)
   const pending = r.changeRequests[0]
   let date = dateToYmd(r.requestedDate)
   let dateLabel = 'Requested'
   let time = ''
+  let timePending = false
   if (r.status === 'date_proposed' && r.proposedDate) {
     date = dateToYmd(r.proposedDate)
     dateLabel = 'Proposed'
@@ -231,7 +235,8 @@ function summarize(r: RequestRow): PortalRequestSummary {
   } else if (r.service) {
     date = dateToYmd(r.service.serviceDate)
     dateLabel = isDoneish(status) ? 'Done' : status === 'cancelled' ? 'Was' : 'Confirmed'
-    time = formatTime(r.service.serviceTime)
+    if (showTime(date)) time = formatTime(r.service.serviceTime)
+    else timePending = status !== 'cancelled'
   }
   return {
     id: r.id,
@@ -245,6 +250,7 @@ function summarize(r: RequestRow): PortalRequestSummary {
     date,
     dateLabel,
     time,
+    timePending,
     status,
     statusLabel: PORTAL_STATUS[status].label,
     statusCls: PORTAL_STATUS[status].cls,
@@ -266,7 +272,8 @@ export async function listPortalRequests(user: PortalPrincipal, opts: { property
     orderBy: { number: 'desc' },
     take: opts.take ?? 500,
   })
-  return rows.map(summarize)
+  const showTime = await loadTimeGate()
+  return rows.map(r => summarize(r, showTime))
 }
 
 export type PortalRequestDetail = PortalRequestSummary & {
@@ -294,10 +301,13 @@ export type PortalRequestDetail = PortalRequestSummary & {
 
 type EventRow = { kind: string; actor: string; actorName: string; portalUserId: string | null; message: string | null; data: Prisma.JsonValue; createdAt: Date }
 
-function eventText(e: EventRow): string | null {
+function eventText(e: EventRow, showTime: TimeGate): string | null {
   const d = (e.data ?? {}) as Record<string, unknown>
   const date = typeof d.date === 'string' ? formatYmd(d.date) : ''
-  const time = typeof d.time === 'string' ? formatTime(d.time) : ''
+  // A proposal is Joyful's own offer, so it keeps its time; a confirmed date
+  // shows it only once that day's calendar is published.
+  const offer = e.kind === 'date_proposed' || e.kind === 'date_accepted'
+  const time = typeof d.time === 'string' && (offer || (typeof d.date === 'string' && showTime(d.date))) ? formatTime(d.time) : ''
   const at = [date, time].filter(Boolean).join(', ')
   switch (e.kind) {
     case 'submitted': return Number(d.units) > 1 ? `Request received (${d.units} linked units)` : 'Request received'
@@ -338,7 +348,8 @@ export async function getPortalRequest(user: PortalPrincipal, id: string): Promi
   if (!row) return { status: 404 }
   if (!canAccessClient(user, row.clientId)) return { status: 403 }
 
-  const summary = summarize(row)
+  const showTime = await loadTimeGate()
+  const summary = summarize(row, showTime)
   const linked = await prisma.portalRequest.findMany({
     where: { groupId: row.groupId, id: { not: row.id } },
     select: { id: true, number: true, unit: true },
@@ -368,7 +379,7 @@ export async function getPortalRequest(user: PortalPrincipal, id: string): Promi
       canRequestChange: canRequestChange(summary.status, serviceYmd, todayYmd(), !!summary.changeRequested),
       linked: linked.map(l => ({ id: l.id, reference: reference(l.number), unit: l.unit })),
       history: row.events
-        .map(e => ({ text: eventText(e), at: formatStamp(e.createdAt), by: who(e, user.id) }))
+        .map(e => ({ text: eventText(e, showTime), at: formatStamp(e.createdAt), by: who(e, user.id) }))
         .filter((h): h is { text: string; at: string; by: string } => !!h.text),
       messages: row.events
         .filter(e => e.message)

@@ -9,6 +9,7 @@ import { PortalActionError } from './errors'
 import { dateToYmd, isTime, isYmd, todayYmd, ymdToDate } from './dates'
 import { canTransition, reference, TRANSITIONS, type RequestAction, type RequestStatus } from './request-status'
 import { recordEvent, sendLoggedEmail, staffActor, type EventActor } from './events'
+import { loadTimeGate } from './time-visibility'
 import {
   changeResolvedEmail, confirmedEmail, dateProposedEmail, declinedEmail, needsInfoEmail, type RequestSummary,
 } from './request-emails'
@@ -232,7 +233,8 @@ export async function approveRequest(id: string, body: Record<string, unknown>, 
     action: 'approve', creator: staff, who: staffActor(staff), eventKind: 'approved',
   })
   logAudit(staff, 'update', 'portalRequest', r.id, { reference: reference(r.number), action: 'approve', serviceId: service.id })
-  await emailConfirmed(r, date, time, linkBase)
+  // The time goes out only once that day's calendar is published.
+  await emailConfirmed(r, date, (await loadTimeGate())(date) ? time : '', linkBase)
   return service
 }
 
@@ -386,9 +388,11 @@ export async function resolveChangeRequest(changeId: string, body: Record<string
   logAudit(staff, 'update', 'portalChangeRequest', change.id, { action: approve ? 'approve' : 'reject', kind: change.kind, serviceNumber: svc.serviceNumber })
 
   const ref = change.request ? reference(change.request.number) : `#${svc.serviceNumber}`
+  // The time goes out only once that day's calendar is published.
+  const showTime = change.kind !== 'cancel' && newDate ? (await loadTimeGate())(newDate) : false
   const mail = changeResolvedEmail({
     name: change.requesterName, reference: ref, serviceType: svc.type, unit: svc.unit ?? '—', propertyName: change.client.name,
-    kind: change.kind === 'cancel' ? 'cancel' : 'reschedule', approved: approve, date: newDate, time: newTime, note,
+    kind: change.kind === 'cancel' ? 'cancel' : 'reschedule', approved: approve, date: newDate, time: showTime ? newTime : '', note,
     link: change.request ? requestLink(linkBase, change.request.id) : `${linkBase}/services/${svc.id}`,
   })
   await sendLoggedEmail({

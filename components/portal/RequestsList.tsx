@@ -167,7 +167,7 @@ export default function RequestsList({
             <span className="id">{r.reference}</span>
             <span><b>{r.serviceType}</b><small className="m-only">{r.propertyName} · {r.unit} · {formatYmd(r.date, { month: 'short', day: 'numeric' })}</small></span>
             <span className="c-prop"><b style={{ fontWeight: 600 }}>{r.propertyName}</b><small>Unit {r.unit}</small></span>
-            <span className="c-date"><b style={{ fontWeight: 600 }}>{formatYmd(r.date)}</b><small>{r.time ? `${r.dateLabel} · ${r.time}` : r.dateLabel}</small></span>
+            <span className="c-date"><b style={{ fontWeight: 600 }}>{formatYmd(r.date)}</b><small>{r.time ? `${r.dateLabel} · ${r.time}` : r.timePending ? `${r.dateLabel} · Time TBA` : r.dateLabel}</small></span>
             <span>
               <span className={'chip ' + r.statusCls}><i></i>{r.statusLabel}</span>
               {r.changeRequested && <small style={{ display: 'block', marginTop: 4, color: 'var(--gold-d)', fontWeight: 700 }}>Change requested</small>}

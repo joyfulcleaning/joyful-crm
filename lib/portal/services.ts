@@ -6,6 +6,7 @@ import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
 import { addDaysYmd, dateToYmd, formatTime, todayYmd, ymdToDate } from './dates'
 import { canRequestChange, isDoneish, PORTAL_STATUS, portalStatusOf, reference, type PortalStatusKey } from './request-status'
+import { loadTimeGate, type TimeGate } from './time-visibility'
 
 // ─── Every service of the user's properties, as the portal shows it ───────────
 // Includes services Joyful scheduled straight in the CRM (Julio, 2026-12-07),
@@ -43,7 +44,9 @@ export type PortalServiceView = {
   id: string
   reference: string
   date: string
+  // Empty while Joyful hasn't published that day's calendar (timePending).
   time: string
+  timePending: boolean
   serviceType: string
   unit: string | null
   roomSize: string | null
@@ -69,16 +72,18 @@ export function photosAllowed(row: { status: string; invoicedAt: Date | string |
   return row.client.portalPhotoAccess && isDoneish(portalStatusOf({ status: 'approved' }, row))
 }
 
-function toView(row: ServiceRow, today: string): PortalServiceView {
+function toView(row: ServiceRow, today: string, showTime: TimeGate): PortalServiceView {
   const status = portalStatusOf({ status: 'approved' }, row)
   const pending = row.portalChangeRequests[0]
   const date = dateToYmd(row.serviceDate)
   const allowed = photosAllowed(row)
+  const timePending = !showTime(date) && status !== 'cancelled'
   return {
     id: row.id,
     reference: row.portalRequest ? reference(row.portalRequest.number) : `#${row.serviceNumber}`,
     date,
-    time: formatTime(row.serviceTime),
+    time: showTime(date) ? formatTime(row.serviceTime) : '',
+    timePending,
     serviceType: row.type,
     unit: row.unit,
     roomSize: row.roomSize && portalRoomSize(row.roomSize),
@@ -105,7 +110,7 @@ export function serviceListItem(s: PortalServiceView) {
     id: s.id, reference: s.reference, groupId: '', propertyId: s.propertyId, propertyName: s.propertyName,
     unit: s.unit ?? '—', roomSize: s.roomSize ?? '', serviceType: s.serviceType, date: s.date,
     dateLabel: s.status === 'cancelled' ? 'Was' : s.status === 'done' || s.status === 'invoiced' ? 'Done' : 'Scheduled by Joyful',
-    time: s.time, status: s.status, statusLabel: s.statusLabel, statusCls: s.statusCls,
+    time: s.time, timePending: s.timePending, status: s.status, statusLabel: s.statusLabel, statusCls: s.statusCls,
     changeRequested: s.changeRequested, createdAt: '', href: `/services/${s.id}`,
   }
 }
@@ -125,7 +130,8 @@ export async function listPortalServices(user: PortalPrincipal, opts: { from?: s
     orderBy: [{ serviceDate: 'asc' }, { serviceTime: 'asc' }],
     take: 2000,
   })
-  return rows.map(r => toView(r, today))
+  const showTime = await loadTimeGate(today)
+  return rows.map(r => toView(r, today, showTime))
 }
 
 // One service — only on one of the user's properties.
@@ -133,7 +139,8 @@ export async function getPortalService(user: PortalPrincipal, id: string): Promi
   const row = await prisma.service.findUnique({ where: { id }, select: SERVICE_SELECT })
   if (!row || NOT_VISITS.includes(row.type)) return { status: 404 }
   if (!canAccessClient(user, row.clientId)) return { status: 403 }
-  return { status: 200, service: toView(row, todayYmd()) }
+  const today = todayYmd()
+  return { status: 200, service: toView(row, today, await loadTimeGate(today)) }
 }
 
 export type PortalPhoto = { id: string; type: string; thumb: string; full: string }

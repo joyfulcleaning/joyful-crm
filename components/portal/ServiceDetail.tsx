@@ -78,7 +78,7 @@ export default function ServiceDetail({ s, today }: { s: PortalServiceView; toda
             <div className="ch"><h3>Service details</h3></div>
             <div className="facts">
               <div><small>Date</small><b>{formatYmd(s.date)}</b></div>
-              <div><small>Time</small><b>{s.time || '—'}</b></div>
+              <div><small>Time</small><b>{s.time || (s.timePending ? 'Shared the day before' : '—')}</b></div>
               <div><small>Property</small><b>{s.propertyName}</b></div>
               <div><small>Building / unit</small><b>{s.unit || '—'}</b></div>
               <div><small>Bedroom size</small><b>{s.roomSize || '—'}</b></div>

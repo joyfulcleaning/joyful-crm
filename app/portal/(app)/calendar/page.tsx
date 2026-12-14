@@ -25,14 +25,14 @@ export default async function CalendarPage() {
     ...services.map(s => ({
       id: s.id,
       href: s.request ? `/requests/${s.request.id}` : `/services/${s.id}`,
-      date: s.date, time: s.time, unit: s.unit ?? '', serviceType: s.serviceType,
+      date: s.date, time: s.time, timePending: s.timePending, unit: s.unit ?? '', serviceType: s.serviceType,
       reference: s.reference, roomSize: s.roomSize ?? '', dateLabel: '', change: s.changeRequested,
       propertyId: s.propertyId, propertyName: s.propertyName,
       status: s.status, statusLabel: s.statusLabel, statusCls: s.statusCls, unconfirmed: false,
     })),
     // Requests not confirmed yet, on the date asked for (or proposed).
     ...requests.filter(r => openStatuses.has(r.status)).map(r => ({
-      id: r.id, href: `/requests/${r.id}`, date: r.date, time: r.time, unit: r.unit, serviceType: r.serviceType,
+      id: r.id, href: `/requests/${r.id}`, date: r.date, time: r.time, timePending: r.timePending, unit: r.unit, serviceType: r.serviceType,
       reference: r.reference, roomSize: r.roomSize ?? '', dateLabel: r.dateLabel, change: r.changeRequested,
       propertyId: r.propertyId, propertyName: r.propertyName,
       status: r.status, statusLabel: r.statusLabel, statusCls: r.statusCls, unconfirmed: true,

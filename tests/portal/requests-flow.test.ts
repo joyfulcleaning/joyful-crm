@@ -54,6 +54,7 @@ function makeDb() {
   })
   const db: any = {
     _t: t,
+    publishedSchedule: { findMany: async () => [] },
     client: { findUnique: async ({ where }: any) => t.clients.get(where.id) ?? null },
     portalRequest: {
       findMany: async ({ where }: any = {}) => {

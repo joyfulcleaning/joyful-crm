@@ -24,6 +24,11 @@ function when(date: string, time?: string | null): string {
   return formatYmd(date, { weekday: 'long', month: 'long', day: 'numeric' }) + (t ? ` at ${t}` : '')
 }
 
+// Shown when a confirmed date goes out before that day's calendar is published.
+function timeLater(time: string | null | undefined): string {
+  return formatTime(time) ? '' : '<p style="margin:0 0 14px;color:#6f6889;">The service time is shared the day before.</p>'
+}
+
 function hi(name: string): string {
   return `<p style="margin:0 0 14px;">Hi ${esc(name.split(/\s+/)[0] || name)},</p>`
 }
@@ -82,6 +87,7 @@ export function confirmedEmail(args: { name: string; request: RequestSummary; da
       <p style="margin:0 0 14px;">${esc(args.request.reference)} is confirmed:</p>
       <p style="margin:0 0 14px;font-size:16px;"><b>${esc(args.request.serviceType)}</b> · Unit ${esc(args.request.unit)} · ${esc(args.request.propertyName)}<br/>
       <b>${esc(when(args.date, args.time))}</b></p>
+      ${timeLater(args.time)}
       <p style="margin:0 0 14px;">Need to change it? Open the request in the Client Portal and choose "Request reschedule" or "Request cancellation".</p>
       ${button(args.link, 'View in the portal')}`),
   }
@@ -112,7 +118,7 @@ export function changeResolvedEmail(args: {
   const body = args.approved
     ? args.kind === 'cancel'
       ? `<p style="margin:0 0 14px;">Your service is cancelled: <b>${esc(args.serviceType)}</b> · Unit ${esc(args.unit)} · ${esc(args.propertyName)}.</p>`
-      : `<p style="margin:0 0 14px;">Your service has a new date: <b>${esc(args.serviceType)}</b> · Unit ${esc(args.unit)} · ${esc(args.propertyName)}<br/><b>${esc(when(args.date, args.time))}</b></p>`
+      : `<p style="margin:0 0 14px;">Your service has a new date: <b>${esc(args.serviceType)}</b> · Unit ${esc(args.unit)} · ${esc(args.propertyName)}<br/><b>${esc(when(args.date, args.time))}</b></p>${timeLater(args.time)}`
     : `<p style="margin:0 0 14px;">We couldn't approve the ${what} of <b>${esc(args.serviceType)}</b> · Unit ${esc(args.unit)}. It stays as scheduled: <b>${esc(when(args.date, args.time))}</b>.</p>`
   return {
     subject,
@@ -161,7 +167,7 @@ export function joyfulClientActionEmail(args: { title: string; request: RequestS
   }
 }
 
-export function reminderEmail(args: { name: string; serviceType: string; unit: string | null; propertyName: string; when: string; link: string }): Mail {
+export function reminderEmail(args: { name: string; serviceType: string; unit: string | null; propertyName: string; when: string; timePending?: boolean; link: string }): Mail {
   return {
     subject: `Reminder: ${args.serviceType}${args.unit ? `, unit ${args.unit}` : ''} — tomorrow`,
     html: layout('See you tomorrow', `
@@ -169,6 +175,7 @@ export function reminderEmail(args: { name: string; serviceType: string; unit: s
       <p style="margin:0 0 14px;">A reminder that Joyful is scheduled for:</p>
       <p style="margin:0 0 14px;font-size:16px;"><b>${esc(args.serviceType)}</b>${args.unit ? ` · Unit ${esc(args.unit)}` : ''} · ${esc(args.propertyName)}<br/>
       <b>${esc(args.when)}</b></p>
+      ${args.timePending ? '<p style="margin:0 0 14px;color:#6f6889;">You’ll see the service time in the Client Portal as soon as Joyful publishes tomorrow’s schedule.</p>' : ''}
       <p style="margin:0 0 14px;">Please make sure we can get into the unit. Need to change it? Call us at (919) 322-9092.</p>
       ${button(args.link, 'View in the portal')}`),
   }

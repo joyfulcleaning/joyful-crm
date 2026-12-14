@@ -147,7 +147,7 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
             <div className="ch"><h3>Service details</h3></div>
             <div className="facts">
               <div><small>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) ? 'Date' : 'Requested date'}</small><b>{formatYmd(r.status === 'proposed' ? r.requestedDate : r.date)}</b></div>
-              <div><small>Time</small><b>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) && r.time ? r.time : 'Pending'}</b></div>
+              <div><small>Time</small><b>{['scheduled', 'progress', 'done', 'invoiced'].includes(r.status) && r.time ? r.time : r.timePending ? 'Shared the day before' : 'Pending'}</b></div>
               <div><small>Property</small><b>{r.propertyName}</b></div>
               <div><small>Building / unit</small><b>{r.unit}</b></div>
               <div><small>Bedroom size</small><b>{r.roomSize}</b></div>

@@ -7,6 +7,7 @@ import { addDaysYmd, todayYmd, ymdToDate } from '@/lib/portal/dates'
 import { sendLoggedEmail } from '@/lib/portal/events'
 import { reminderEmail } from '@/lib/portal/request-emails'
 import { serviceWhen } from '@/lib/portal/notifications'
+import { loadTimeGate } from '@/lib/portal/time-visibility'
 
 /**
  * Day-before reminder to the Client Portal users of a property, for every
@@ -38,6 +39,9 @@ export async function GET(request: Request) {
       },
     })
 
+    // Runs in the morning, usually before Joyful publishes tomorrow's calendar,
+    // so the time goes in only when it is already published.
+    const showTime = (await loadTimeGate())(target)
     let sent = 0
     let skipped = 0
     for (const svc of services) {
@@ -56,7 +60,7 @@ export async function GET(request: Request) {
       for (const { portalUser } of people) {
         const mail = reminderEmail({
           name: portalUser.name, serviceType: svc.type, unit: svc.unit, propertyName: svc.client.name,
-          when: serviceWhen(svc.serviceDate, svc.serviceTime), link,
+          when: serviceWhen(svc.serviceDate, svc.serviceTime, showTime), timePending: !showTime, link,
         })
         const outcome = await sendLoggedEmail({ requestId: svc.portalRequest?.id ?? null, to: portalUser.email, template: 'reminder', ...mail })
         if (outcome === 'sent') sent++
