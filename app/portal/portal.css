@@ -703,3 +703,6 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 .jp .rq-range input{flex:1;min-width:0;height:44px;font-size:16px}
 .jp .rq-bar .rq-chg{height:44px;justify-content:center}
 }
+.jp .cal-prop{margin-left:auto;min-width:0}
+.jp .cal-prop .fsel-m{left:auto;right:0}
+@media (max-width:860px){.jp .cal-prop{margin-left:0;flex:1 1 100%}}

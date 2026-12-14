@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useRef, useState, type CSSProperties } from 'react'
+import FilterSelect from './FilterSelect'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import { APPROX_NOTE, approxTime } from '@/lib/portal/dates'
@@ -145,9 +146,15 @@ export default function PortalCalendar({ events, properties, today, historyDays 
           <button className={view === 'week' ? 'on' : ''} onClick={() => setView('week')}>Week</button>
         </div>
         {properties.length > 1 && (
-          <div className="pills">
-            <button className={'pill' + (prop === 'all' ? ' on' : '')} onClick={() => setProp('all')}>All properties</button>
-            {properties.map(p => <button key={p.id} className={'pill' + (prop === p.id ? ' on' : '')} onClick={() => setProp(p.id)}>{p.name}</button>)}
+          // A menu, not a row of buttons, so many properties still fit.
+          <div className="cal-prop">
+            <FilterSelect
+              label="Property"
+              value={prop}
+              options={[['all', 'All properties'], ...properties.map(p => [p.id, p.name] as const)]}
+              onChange={setProp}
+              active={prop !== 'all'}
+            />
           </div>
         )}
       </div>
