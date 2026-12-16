@@ -7,6 +7,8 @@ import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffNoteThread from '@/components/StaffNoteThread'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
 import ServiceModal from './ServiceModal'
+import InvoicePDFModal from './InvoicePDFModal'
+import ServiceInvoicePanel from '@/components/ServiceInvoicePanel'
 import { localDateStr } from '@/lib/local-date'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
 import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind } from '@/lib/service-types'
@@ -68,6 +70,7 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
   const [staff, setStaff] = useState<any[]>([])
   const [recurOpen, setRecurOpen] = useState(false)
   const [seriesDialogOpen, setSeriesDialogOpen] = useState(false)
+  const [pdfInvoice, setPdfInvoice] = useState<any>(null)
 
   // ── Photos ──
   const [photos, setPhotos] = useState<any[]>([])
@@ -734,6 +737,12 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
             )}
           </div>
 
+          {/* Private Customer services can be invoiced right here (admins);
+              Finances → Generate Invoices keeps working as before. */}
+          {isAdmin && !isDuplicate && !editing && service?.id && (
+            <ServiceInvoicePanel service={service} onOpenInvoice={setPdfInvoice} />
+          )}
+
           {/* Staff notes are a conversation, not a field: the thread stays
               visible and writable in both view and edit mode. */}
           {!isDuplicate && service?.id && <StaffNoteThread serviceId={service.id} />}
@@ -965,6 +974,12 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
         )}
       </div>
     </div>
+
+    <InvoicePDFModal
+      invoice={pdfInvoice}
+      open={!!pdfInvoice}
+      onClose={() => setPdfInvoice(null)}
+    />
 
     <ServiceModal
       open={recurOpen}
