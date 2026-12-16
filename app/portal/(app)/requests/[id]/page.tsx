@@ -3,8 +3,10 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getPortalUserFromCookies } from '@/lib/portal/auth'
 import { getPortalBase } from '@/lib/portal/base'
-import { getPortalRequest } from '@/lib/portal/requests'
-import { todayYmd } from '@/lib/portal/dates'
+import { getPortalRequest, MAX_DAYS_AHEAD } from '@/lib/portal/requests'
+import { addDaysYmd, todayYmd } from '@/lib/portal/dates'
+import { UNIT_ACCESS_OPTIONS } from '@/lib/portal/constants'
+import { FIXED_ROOM_SIZE, PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 import Icon from '@/components/portal/Icon'
 import RequestDetail from '@/components/portal/RequestDetail'
 
@@ -31,5 +33,15 @@ export default async function PortalRequestPage({ params }: Props) {
       </div>
     )
   }
-  return <RequestDetail r={result.request} today={todayYmd()} />
+  const today = todayYmd()
+  return (
+    <RequestDetail
+      r={result.request}
+      today={today}
+      editOptions={{
+        roomSizes: ROOM_SIZES, serviceTypes: PORTAL_SERVICE_TYPES, fixedSizes: FIXED_ROOM_SIZE,
+        accessOptions: UNIT_ACCESS_OPTIONS, today, maxDate: addDaysYmd(today, MAX_DAYS_AHEAD),
+      }}
+    />
+  )
 }

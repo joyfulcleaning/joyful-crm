@@ -55,7 +55,7 @@ type Detail = {
   service: { id: string; number: number; status: string; date: string; time: string; total: number; invoiced: boolean } | null
   group: { id: string; reference: string; unit: string; status: string }[]
   changeRequests: { id: string; kind: string; status: string; reason: string; adminNote: string | null; newDate: string | null; createdAt: string; requesterName: string }[]
-  events: { id: string; kind: string; actor: string; actorName: string; message: string | null; internal: boolean; emailTo: string | null; emailStatus: string | null; data: { subject?: string; reason?: string } | null; createdAt: string }[]
+  events: { id: string; kind: string; actor: string; actorName: string; message: string | null; internal: boolean; emailTo: string | null; emailStatus: string | null; data: { subject?: string; reason?: string; summary?: string; reference?: string; unit?: string } | null; createdAt: string }[]
   photos: { id: string; contentType: string; fileName: string | null; thumb: string | null; full: string | null }[]
 }
 
@@ -568,6 +568,8 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                           ? <><span style={{ color: emailColor }} className="font-bold">{e.emailStatus === 'failed' ? s.emailFailed : e.emailStatus === 'sent' ? s.emailSent : s.emailSkipped}</span> · {e.data?.subject} <span className="text-[#6b7280]">→ {e.emailTo || '—'}{e.emailStatus === 'skipped' && e.data?.reason ? ` (${e.data.reason})` : ''}</span></>
                           : <><b>{s.event[e.kind] || e.kind}</b> · <span className="text-[#9ca3af]">{e.actorName}</span></>}
                       </div>
+                      {e.kind === 'edited' && e.data?.summary && <div className="text-[#9ca3af] mt-0.5">{e.data.summary}</div>}
+                      {e.kind === 'linked_deleted' && e.data?.reference && <div className="text-[#9ca3af] mt-0.5">{e.data.reference}{e.data.unit ? ` · ${e.data.unit}` : ''}</div>}
                       {e.message && <div className="text-[#9ca3af] whitespace-pre-wrap mt-0.5">“{e.message}”</div>}
                       <div className="text-[10px] text-[#6b7280] mt-0.5">{fmtStamp(e.createdAt)}</div>
                     </div>

@@ -8,6 +8,7 @@ import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import { APPROX_NOTE, approxTime } from '@/lib/portal/dates'
 import type { PortalStatusKey } from '@/lib/portal/request-status'
+import { portalSizeShort } from '@/lib/service-types'
 
 export type CalEvent = {
   id: string
@@ -117,7 +118,10 @@ export default function PortalCalendar({ events, properties, today, historyDays 
   const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
   const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byDayOrder(x, y))
   const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
-  const short = (e: CalEvent) => [e.unit, e.serviceType.replace(/ (Cleaning|Unit Turn)$/, '')].filter(Boolean).join(' · ')
+  // Calendar entries show the unit's size (1BR, 2BR…) instead of the service
+  // type; the type stays in the tooltip, the day panel and the list.
+  const sizeOrType = (e: CalEvent) => portalSizeShort(e.roomSize) ?? e.serviceType.replace(/ (Cleaning|Unit Turn)$/, '')
+  const short = (e: CalEvent) => [e.unit, sizeOrType(e)].filter(Boolean).join(' · ')
   const tooOld = toKey(addDays(fromKey(today), -historyDays))
   const pick = (k: string) => {
     setSelected(k)
@@ -203,7 +207,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
                       <Link key={e.id} href={base + e.href} className={evCls(e, 'wev')} style={{ borderLeftColor: c.bg === '#3F3186' || c.bg === '#2C2266' ? c.bg : c.color, textDecoration: 'none' }}>
                         <small>{approxTime(e.time) || (e.timePending ? 'Time pending' : e.status === 'proposed' ? 'Proposed' : e.unconfirmed ? 'Not confirmed' : '')}</small>
                         <b>{e.unit || '—'}</b>
-                        <span>{e.serviceType}</span>
+                        <span>{sizeOrType(e)}</span>
                         <span className="wp">{e.propertyName}</span>
                         <span className={'chip ' + e.statusCls}><i></i>{e.statusLabel}</span>
                         {e.change && <span className="chg-n">↻ {e.change.kind === 'cancel' ? 'Cancellation requested' : 'Change requested'}</span>}

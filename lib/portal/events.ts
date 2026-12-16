@@ -50,7 +50,8 @@ export async function recordEvent(
 }
 
 // PORTAL_EMAIL_MODE=log records every client email in the history without
-// sending it (for test environments). Anything else sends.
+// sending it, and keeps Joyful's own alerts quiet (for test environments).
+// Anything else sends.
 function emailsDisabled(): boolean {
   return (process.env.PORTAL_EMAIL_MODE || '').trim().toLowerCase() === 'log'
 }
@@ -155,6 +156,10 @@ export async function notifyJoyful(opts: {
   subject: string; html: string; pushTitle: string; pushBody: string
   requestId?: string; view?: 'requests' | 'changes' | 'ratings'
 }) {
+  if (emailsDisabled()) {
+    console.info(`[portal] Joyful alert not sent (PORTAL_EMAIL_MODE=log): ${opts.subject}`)
+    return
+  }
   try {
     const [emailSetting, toggle] = await Promise.all([
       prisma.setting.findUnique({ where: { key: 'biz.email' } }),

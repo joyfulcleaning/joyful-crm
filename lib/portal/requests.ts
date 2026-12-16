@@ -57,6 +57,31 @@ export const requestCreateSchema = z
 
 export type RequestCreateInput = z.infer<typeof requestCreateSchema>
 
+// Editing one request while it's still "Request received" (Julio,
+// 2026-12-16): the same fields and rules as one unit of the form above.
+export const requestEditSchema = z
+  .object({
+    unit: z.string().trim().min(1, 'Building / unit is required').max(60, 'Building / unit is too long'),
+    roomSize: z.string(),
+    serviceType: z.string().refine(v => PORTAL_SERVICE_TYPES.includes(v), 'Choose a service type'),
+    requestedDate: z.string().refine(isYmd, 'Choose a date'),
+    notes: text(500),
+    accessType: z.string().refine(v => UNIT_ACCESS_OPTIONS.includes(v), 'Choose how we get into the unit'),
+    accessDetail: text(200),
+    instructions: text(1000),
+  })
+  .transform(u => ({ ...u, roomSize: FIXED_ROOM_SIZE[u.serviceType] ?? u.roomSize }))
+  .refine(u => ROOM_SIZES.includes(u.roomSize) || u.serviceType in FIXED_ROOM_SIZE, { message: 'Choose a bedroom size', path: ['roomSize'] })
+  .refine(u => u.accessType !== 'Other' || !!u.accessDetail, { message: 'Tell us how we get into the unit', path: ['accessDetail'] })
+
+export type RequestEditInput = z.infer<typeof requestEditSchema>
+
+// Only while Joyful hasn't touched it: still "Request received" and no
+// service yet. Anything later goes through reschedule / cancellation.
+export function canEditRequest(r: { status: string; serviceId: string | null }): boolean {
+  return r.status === 'received' && !r.serviceId
+}
+
 // Requested dates: today (business day) through a year ahead.
 export function dateProblem(ymd: string, today = todayYmd()): string | null {
   if (ymd < today) return 'The requested date is in the past.'
@@ -291,6 +316,8 @@ export type PortalRequestDetail = PortalRequestSummary & {
   declined: boolean
   rejectReason: string | null
   canRequestChange: boolean
+  // Still "Request received": the client can edit or delete it.
+  canEdit: boolean
   linked: { id: string; reference: string; unit: string }[]
   history: { at: string; text: string; by: string }[]
   messages: { by: 'You' | 'Joyful' | string; mine: boolean; at: string; text: string }[]
@@ -311,6 +338,8 @@ function eventText(e: EventRow, showTime: TimeGate): string | null {
   const at = [date, approxTime(time)].filter(Boolean).join(', ')
   switch (e.kind) {
     case 'submitted': return Number(d.units) > 1 ? `Request received (${d.units} linked units)` : 'Request received'
+    case 'edited': return typeof d.summary === 'string' && d.summary ? `Request edited — ${d.summary}` : 'Request edited'
+    case 'linked_deleted': return `${d.reference ?? 'A linked request'}${d.unit ? ` (unit ${d.unit})` : ''}, sent together with this one, was deleted`
     case 'photos_added': return `${d.count ?? 'New'} photo${d.count === 1 ? '' : 's'} attached`
     case 'info_requested': return 'Joyful needs more information'
     case 'replied': return 'Reply sent — back in review'
@@ -377,6 +406,7 @@ export async function getPortalRequest(user: PortalPrincipal, id: string): Promi
       declined: row.status === 'rejected',
       rejectReason: row.status === 'rejected' ? row.rejectReason : null,
       canRequestChange: canRequestChange(summary.status, serviceYmd, todayYmd(), !!summary.changeRequested),
+      canEdit: canEditRequest(row),
       linked: linked.map(l => ({ id: l.id, reference: reference(l.number), unit: l.unit })),
       history: row.events
         .map(e => ({ text: eventText(e, showTime), at: formatStamp(e.createdAt), by: who(e, user.id) }))

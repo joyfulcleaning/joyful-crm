@@ -7,7 +7,8 @@ import { canRequestChange, canTransition, portalStatusOf, reference, TRANSITIONS
 import { clientActor, crmBase, notifyJoyful, recordEvent } from './events'
 import { joyfulClientActionEmail } from './request-emails'
 import { acceptProposedDate, loadRequest, PortalActionError, summaryOf, type LoadedRequest } from './approval'
-import { dateProblem } from './requests'
+import { canEditRequest, dateProblem, priceModeFor, requestEditSchema } from './requests'
+import { portalRoomSize } from '@/lib/service-types'
 
 // ─── What the client can do on a request ──────────────────────────────────────
 // Every function checks that the request belongs to one of the user's
@@ -162,4 +163,145 @@ export async function requestServiceChange(user: PortalPrincipal, serviceId: str
   await notifyJoyful({ ...mail, pushTitle: `Client Portal: ${title}`, pushBody: `${ref} · ${service.client.name} · Unit ${service.unit ?? '—'}`,
     // A service Joyful scheduled in the CRM has no request: open the Changes list.
     requestId: requestId ?? undefined, view: requestId ? 'requests' : 'changes' })
+}
+
+// ─── Edit / delete while still "Request received" ────────────────────────────
+// Julio, 2026-12-16: the client can change or delete a request only while
+// Joyful hasn't moved it yet (no question asked, no date proposed, no service).
+// Both writes are conditional on that status, so if Joyful acts at the same
+// moment, Joyful wins and the client gets a 409.
+
+function notEditable(r: LoadedRequest): PortalActionError {
+  return new PortalActionError(409, `${reference(r.number)} can no longer be changed — Joyful has already started on it. Reload the page.`)
+}
+
+const EDIT_FIELDS = [
+  ['requestedDate', 'Date'],
+  ['unit', 'Unit'],
+  ['roomSize', 'Bedroom size'],
+  ['serviceType', 'Service'],
+  ['unitNotes', 'Unit notes'],
+  ['accessType', 'Access'],
+  ['accessDetail', 'Access details'],
+  ['instructions', 'Instructions'],
+] as const
+type EditField = (typeof EDIT_FIELDS)[number][0]
+// Long or protected text: the history says it changed, not what it says.
+const QUIET_FIELDS = new Set<EditField>(['unitNotes', 'accessDetail', 'instructions'])
+
+function shown(field: EditField, v: string): string {
+  if (!v) return '—'
+  if (field === 'requestedDate') return formatYmd(v)
+  if (field === 'roomSize') return portalRoomSize(v)
+  return v
+}
+
+// "Date: Dec 18, 2026 → Dec 19, 2026; Unit notes updated"
+export function describeEdit(before: Record<EditField, string>, after: Record<EditField, string>): { fields: EditField[]; summary: string } {
+  const fields = EDIT_FIELDS.map(([f]) => f).filter(f => before[f] !== after[f])
+  const summary = fields
+    .map(f => {
+      const label = EDIT_FIELDS.find(([k]) => k === f)![1]
+      return QUIET_FIELDS.has(f) ? `${label} updated` : `${label}: ${shown(f, before[f])} → ${shown(f, after[f])}`
+    })
+    .join('; ')
+  return { fields, summary }
+}
+
+export async function editRequest(user: PortalPrincipal, id: string, body: Record<string, unknown>): Promise<{ changed: number }> {
+  const r = await loadOwn(user, id)
+  if (!canEditRequest(r)) throw notEditable(r)
+  const parsed = requestEditSchema.safeParse(body)
+  if (!parsed.success) throw new PortalActionError(400, parsed.error.issues[0]?.message ?? 'Please check the form.')
+  const v = parsed.data
+
+  const before: Record<EditField, string> = {
+    requestedDate: dateToYmd(r.requestedDate), unit: r.unit, roomSize: r.roomSize, serviceType: r.serviceType,
+    unitNotes: r.unitNotes ?? '', accessType: r.accessType, accessDetail: r.accessDetail ?? '', instructions: r.instructions ?? '',
+  }
+  const after: Record<EditField, string> = {
+    requestedDate: v.requestedDate, unit: v.unit, roomSize: v.roomSize, serviceType: v.serviceType,
+    unitNotes: v.notes, accessType: v.accessType, accessDetail: v.accessDetail, instructions: v.instructions,
+  }
+  const { fields, summary } = describeEdit(before, after)
+  if (fields.length === 0) return { changed: 0 }
+  // A date left as it was may already be past; only a new date is checked.
+  if (fields.includes('requestedDate')) {
+    const problem = dateProblem(v.requestedDate)
+    if (problem) throw new PortalActionError(400, problem)
+  }
+
+  const ok = await prisma.$transaction(async tx => {
+    const res = await tx.portalRequest.updateMany({
+      where: { id: r.id, status: 'received', serviceId: null },
+      data: {
+        requestedDate: ymdToDate(v.requestedDate),
+        unit: v.unit,
+        roomSize: v.roomSize,
+        serviceType: v.serviceType,
+        unitNotes: v.notes || null,
+        accessType: v.accessType,
+        accessDetail: v.accessDetail || null,
+        instructions: v.instructions || null,
+        priceMode: priceModeFor(r.client, v.serviceType, v.roomSize),
+      },
+    })
+    if (res.count !== 1) return false
+    await recordEvent(tx, { requestId: r.id, who: clientActor(user), kind: 'edited', data: { fields, summary } })
+    return true
+  })
+  if (!ok) throw notEditable(r)
+  await tellJoyful(await loadRequest(r.id), user, 'edited the request', summary)
+  return { changed: fields.length }
+}
+
+export async function deleteRequest(user: PortalPrincipal, id: string): Promise<void> {
+  const r = await loadOwn(user, id)
+  if (!canEditRequest(r)) throw notEditable(r)
+  const ref = reference(r.number)
+
+  const orphanPhotos = await prisma.$transaction(async tx => {
+    const siblings = await tx.portalRequest.findMany({
+      where: { groupId: r.groupId, id: { not: r.id } },
+      select: { id: true },
+      orderBy: { number: 'asc' },
+    })
+    const photos = await tx.portalRequestPhoto.findMany({ where: { requestId: r.id }, select: { storagePath: true } })
+    // Photos belong to the whole submission: units sent together keep them.
+    if (siblings.length && photos.length) {
+      await tx.portalRequestPhoto.updateMany({ where: { requestId: r.id }, data: { requestId: siblings[0].id } })
+    }
+    const res = await tx.portalRequest.deleteMany({ where: { id: r.id, status: 'received', serviceId: null } })
+    if (res.count !== 1) throw notEditable(r)
+    // What was deleted, for Joyful's records (the request's own history goes with it).
+    await recordEvent(tx, {
+      requestId: null,
+      who: clientActor(user),
+      kind: 'request_deleted',
+      internal: true,
+      data: {
+        reference: ref, requestId: r.id, groupId: r.groupId, clientId: r.clientId, propertyName: r.client.name,
+        unit: r.unit, roomSize: r.roomSize, serviceType: r.serviceType, requestedDate: dateToYmd(r.requestedDate),
+        requesterName: r.requesterName, photos: photos.length,
+      },
+    })
+    for (const s of siblings) {
+      await recordEvent(tx, { requestId: s.id, who: clientActor(user), kind: 'linked_deleted', data: { reference: ref, unit: r.unit } })
+    }
+    return siblings.length ? [] : photos.map(p => p.storagePath)
+  })
+
+  if (orphanPhotos.length) {
+    try {
+      // Loaded here so importing these actions doesn't start a storage client.
+      const { removePortalPhotos } = await import('./photos')
+      await removePortalPhotos(orphanPhotos)
+    } catch (err) {
+      console.error(`[portal] photos of deleted ${ref} were not removed:`, err)
+    }
+  }
+
+  // No requestId: the request no longer exists for the app to open.
+  const mail = joyfulClientActionEmail({ title: 'deleted the request', request: summaryOf(r), requester: user.name, detail: null, link: crmLink() })
+  await notifyJoyful({ ...mail, pushTitle: 'Client Portal: request deleted', pushBody: `${ref} · ${r.client.name} · Unit ${r.unit}` })
 }

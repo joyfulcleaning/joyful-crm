@@ -5,7 +5,7 @@ import {
 } from '@/lib/portal/request-status'
 import { addDaysYmd, isTime, isYmd, todayYmd } from '@/lib/portal/dates'
 import { calcPrices } from '@/lib/pricing'
-import { deepCleanKind } from '@/lib/service-types'
+import { deepCleanKind, portalSizeShort } from '@/lib/service-types'
 import { dateProblem, duplicatesFor, priceModeFor, requestCreateSchema } from '@/lib/portal/requests'
 
 const MGMT = {
@@ -187,5 +187,15 @@ describe('duplicate warning', () => {
   it('matches units ignoring case and spacing', () => {
     const active = [{ unit: '1090-106', reference: 'PR-1001' }, { unit: 'Bldg C', reference: 'PR-1002' }]
     expect(duplicatesFor(['1090-106 ', 'bldg  c', '200'], active).map(d => d.reference)).toEqual(['PR-1001', 'PR-1002'])
+  })
+})
+
+describe('calendar size label', () => {
+  it('shows the portal sizes, short', () => {
+    expect(['1BR', '2BR', '3BR', '1 bedroom', '2 Bedroom', 'Office/Amenities', 'Modelo', 'Model', 'Other'].map(portalSizeShort))
+      .toEqual(['1BR', '2BR', '3BR', '1BR', '2BR', 'Office', 'Model', 'Model', 'Other'])
+  })
+  it('anything the portal does not offer falls back to the service type', () => {
+    expect(['Residential', '', null, undefined, '5BR'].map(portalSizeShort)).toEqual([null, null, null, null, null])
   })
 })

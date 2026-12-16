@@ -74,6 +74,22 @@ export function portalRoomSize(roomSize: string): string {
   return roomSize === 'Modelo' ? 'Model' : roomSize
 }
 
+// The size on a portal calendar entry, in place of the service type (Julio,
+// 2026-12-16). Only the sizes the portal itself offers; anything else (e.g.
+// staff's "Residential") returns null and the calendar shows the type instead.
+export function portalSizeShort(roomSize: string | null | undefined): string | null {
+  const s = (roomSize ?? '').trim()
+  const beds = /^(\d)\s*(br|bed|beds|bedroom|bedrooms)$/i.exec(s)
+  if (beds) {
+    const v = `${beds[1]}BR`
+    return ROOM_SIZES.includes(v) ? v : null
+  }
+  if (s === 'Office/Amenities') return 'Office'
+  if (s === 'Modelo' || s === 'Model') return 'Model'
+  if (s === 'Other') return 'Other'
+  return null
+}
+
 export type ServiceCategory = 'cleaning' | 'painting'
 
 const PAINTING_TYPES = new Set(['Painting'])

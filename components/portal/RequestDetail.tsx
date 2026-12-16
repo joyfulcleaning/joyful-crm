@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import ChangeModal from './ChangeModal'
+import EditRequestModal, { DeleteRequestModal, type EditBody, type EditOptions } from './EditRequestModal'
 import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalRequestDetail } from '@/lib/portal/requests'
@@ -23,7 +24,7 @@ async function post(url: string, body: unknown = {}): Promise<string | null> {
   }
 }
 
-export default function RequestDetail({ r, today }: { r: PortalRequestDetail; today: string }) {
+export default function RequestDetail({ r, today, editOptions }: { r: PortalRequestDetail; today: string; editOptions: EditOptions }) {
   const base = usePortalBase()
   const router = useRouter()
   const api = `/api/portal/requests/${r.id}`
@@ -32,7 +33,8 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const [modal, setModal] = useState<null | 'reschedule' | 'cancel'>(null)
+  const [modal, setModal] = useState<null | 'reschedule' | 'cancel' | 'edit' | 'delete'>(null)
+  const [modalError, setModalError] = useState<string | null>(null)
   const [photos, setPhotos] = useState<Photo[]>([])
   const [lb, setLb] = useState(-1)
 
@@ -53,6 +55,47 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
     return true
   }
 
+  function openModal(m: 'edit' | 'delete') {
+    setModalError(null)
+    setModal(m)
+  }
+
+  // Edit / delete: errors stay inside the open dialog.
+  async function send(method: 'PATCH' | 'DELETE', body?: EditBody): Promise<{ changed?: number } | null> {
+    setBusy(true)
+    setModalError(null)
+    try {
+      const res = await fetch(api, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setModalError(data.error || 'Something went wrong. Please try again.'); return null }
+      return data
+    } catch {
+      setModalError('Could not reach Joyful. Check your connection and try again.')
+      return null
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveEdit(body: EditBody) {
+    const data = await send('PATCH', body)
+    if (!data) return
+    setModal(null)
+    setToast(data.changed ? 'Changes saved — Joyful has been told' : 'Nothing changed')
+    setTimeout(() => setToast(null), 3200)
+    router.refresh()
+  }
+
+  async function confirmDelete() {
+    if (!(await send('DELETE'))) return
+    router.replace(`${base}/requests`)
+    router.refresh()
+  }
+
   const viewable = photos.filter(p => p.full && !p.contentType.includes('heic'))
 
   return (
@@ -67,6 +110,12 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
             <span style={{ fontSize: 14 }}>{r.propertyName} · {r.unit}</span>
           </div>
         </div>
+        {r.canEdit && (
+          <>
+            <button className="btn btn-g" onClick={() => openModal('edit')}><Icon n="doc" />Edit request</button>
+            <button className="btn btn-g" style={{ color: '#b3364a' }} onClick={() => openModal('delete')}><Icon n="x" />Delete request</button>
+          </>
+        )}
         {r.canRequestChange && (
           <>
             <button className="btn btn-g" onClick={() => setModal('reschedule')}><Icon n="cal" />Request reschedule</button>
@@ -113,6 +162,7 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
           <div>
             <b>Waiting for Joyful to confirm</b>
             <p>The requested date is not confirmed yet. Nothing appears as scheduled until Joyful confirms it — you’ll get an email.</p>
+            {r.canEdit && <p>Need to change something? You can edit or delete this request until Joyful starts reviewing it.</p>}
           </div>
         </div>
       )}
@@ -218,7 +268,13 @@ export default function RequestDetail({ r, today }: { r: PortalRequestDetail; to
         </div>
       )}
 
-      {modal && (
+      {modal === 'edit' && (
+        <EditRequestModal r={r} opts={editOptions} busy={busy} error={modalError} close={() => setModal(null)} save={saveEdit} />
+      )}
+      {modal === 'delete' && (
+        <DeleteRequestModal reference={r.reference} unit={r.unit} busy={busy} error={modalError} close={() => setModal(null)} confirm={confirmDelete} />
+      )}
+      {(modal === 'reschedule' || modal === 'cancel') && (
         <ChangeModal
           r={r}
           today={today}

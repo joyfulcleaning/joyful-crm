@@ -72,3 +72,10 @@ export async function signedPhotoUrls(paths: string[]): Promise<Record<string, {
   }))
   return out
 }
+
+// Files of a deleted request that no other request of the submission uses.
+export async function removePortalPhotos(paths: string[]): Promise<void> {
+  if (paths.length === 0) return
+  const { error } = await supabaseAdmin().storage.from(PORTAL_PHOTOS_BUCKET).remove(paths)
+  if (error) throw error
+}

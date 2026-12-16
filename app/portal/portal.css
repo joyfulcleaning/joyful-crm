@@ -717,3 +717,11 @@ html:has(.jp),body:has(.jp){background:#f6f4fd}
 @media (max-width:1100px){.jp .gal.wide{grid-template-columns:repeat(5,minmax(0,1fr))}}
 @media (max-width:900px){.jp .gal.wide{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:520px){.jp .gal.wide{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}}
+/* Edit / delete a request while it's still "Request received" */
+.jp .er-mod{max-width:640px}
+.jp .er-g{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.jp .er-mod .fld{margin-bottom:14px}
+.jp .er-mod select.inp:disabled{background:var(--surface);color:var(--mute)}
+.jp .btn-p.er-del{background:var(--red);box-shadow:none}
+.jp .btn-p.er-del:hover{background:#952b3d}
+@media (max-width:560px){.jp .er-g{grid-template-columns:1fr}.jp .er-mod{padding:22px 18px}}

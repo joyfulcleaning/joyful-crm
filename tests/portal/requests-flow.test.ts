@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // In-memory stand-in for the Prisma calls the request flow makes. $transaction
 // runs one callback at a time, like Postgres row locks on the claimed request.
 
-const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; subject: string }[] }))
+const state = vi.hoisted(() => ({ db: null as any, emails: [] as { to: string; subject: string }[], removed: [] as string[] }))
+vi.mock('@/lib/supabase', () => ({
+  supabaseAdmin: () => ({ storage: { from: () => ({ remove: async (paths: string[]) => { state.removed.push(...paths); return { error: null } } }) } }),
+}))
 vi.mock('@/lib/prisma', () => ({ get prisma() { return state.db } }))
 vi.mock('@/lib/email', () => ({ sendPlainEmail: async (to: string, subject: string) => { state.emails.push({ to, subject }) } }))
 vi.mock('@/lib/notify-admin', () => ({ notifyEvent: async () => {} }))
@@ -11,7 +14,7 @@ vi.mock('@/lib/push', () => ({ sendPushToRoles: async () => {}, REQUEST_SOUND: '
 
 import { createPortalRequests, getPortalRequest } from '@/lib/portal/requests'
 import { approveRequest, proposeDate } from '@/lib/portal/approval'
-import { acceptDate, replyToRequest, requestChange } from '@/lib/portal/request-actions'
+import { acceptDate, deleteRequest, editRequest, replyToRequest, requestChange } from '@/lib/portal/request-actions'
 import { PortalActionError } from '@/lib/portal/errors'
 import { addDaysYmd, todayYmd } from '@/lib/portal/dates'
 import type { PortalPrincipal } from '@/lib/portal/session'
@@ -39,6 +42,7 @@ function makeDb() {
     serviceStaff: [] as Row[],
     notes: [] as Row[],
     audit: [] as Row[],
+    photos: [] as Row[],
   }
   let n = 1000
   let svcN = 7000
@@ -83,7 +87,23 @@ function makeDb() {
         return { count: hits.length }
       },
       update: async ({ where, data }: any) => Object.assign(t.requests.find(r => r.id === where.id)!, data),
+      deleteMany: async ({ where }: any) => {
+        const hits = t.requests.filter(r => matches(r, where))
+        t.requests = t.requests.filter(r => !hits.includes(r))
+        // Cascade, like the foreign keys.
+        t.events = t.events.filter(e => !hits.some(h => h.id === e.requestId))
+        t.photos = t.photos.filter(ph => !hits.some(h => h.id === ph.requestId))
+        return { count: hits.length }
+      },
       count: async () => 0,
+    },
+    portalRequestPhoto: {
+      findMany: async ({ where }: any) => t.photos.filter(ph => matches(ph, where)),
+      updateMany: async ({ where, data }: any) => {
+        const hits = t.photos.filter(ph => matches(ph, where))
+        hits.forEach(ph => Object.assign(ph, data))
+        return { count: hits.length }
+      },
     },
     service: {
       create: async ({ data }: any) => {
@@ -156,6 +176,7 @@ function form(units: string[], submissionId = crypto.randomUUID()) {
 beforeEach(() => {
   state.db = makeDb()
   state.emails = []
+  state.removed = []
   state.db._t.clients.set('prop-A', {
     id: 'prop-A', name: 'Julio Rodríguez', address: '123 Street', defaultPaymentMethod: null,
     management: { priceConditions: { std2BR: { active: true, value: '115' } } },
@@ -308,5 +329,89 @@ describe('change requests', () => {
     const id = await confirmed()
     state.db._t.services[0].status = 'in_progress'
     await expect(requestChange(user(), id, { kind: 'cancel', reason: 'x' })).rejects.toMatchObject({ status: 409 })
+  })
+})
+
+describe('editing and deleting while still "Request received"', () => {
+  const edit = (over: Record<string, string> = {}) => ({
+    unit: '1090-106', roomSize: '2BR', serviceType: 'Standard Unit Turn', requestedDate: inDays(5), notes: '',
+    accessType: 'Keys at leasing office', accessDetail: '', instructions: 'Heavy grease in oven', ...over,
+  })
+  async function one(units = ['1090-106']) {
+    const res = await createPortalRequests(user(), { ...form(units), units: form(units).units.map(u => ({ ...u, serviceType: 'Standard Unit Turn' })) })
+    if (!res.ok) throw new Error('setup')
+    return res.requests
+  }
+
+  it('saves the changes, says what changed in the history and tells Joyful', async () => {
+    const [r] = await one()
+    const out = await editRequest(user(), r.id, edit({ unit: '1090-107', requestedDate: inDays(8), accessDetail: '4321', notes: 'Carpet stain' }))
+    expect(out.changed).toBe(4)
+    const row = state.db._t.requests[0]
+    expect(row).toMatchObject({ unit: '1090-107', accessDetail: '4321', unitNotes: 'Carpet stain', status: 'received' })
+    const ev = state.db._t.events.find((e: Row) => e.kind === 'edited')
+    expect(ev.data.summary).toContain('Unit: 1090-106 → 1090-107')
+    expect(ev.data.summary).toContain('Access details updated')
+    // The access code itself never goes into the history.
+    expect(ev.data.summary).not.toContain('4321')
+    const detail = await getPortalRequest(user(), r.id)
+    expect(detail.status === 200 && detail.request.history[0].text).toMatch(/^Request edited — Date: /)
+    expect(detail.status === 200 && detail.request.canEdit).toBe(true)
+  })
+
+  it('nothing changed: no history line', async () => {
+    const [r] = await one()
+    expect((await editRequest(user(), r.id, edit())).changed).toBe(0)
+    expect(state.db._t.events.some((e: Row) => e.kind === 'edited')).toBe(false)
+  })
+
+  it('a model unit keeps its own size, and Other access needs details', async () => {
+    const [r] = await one()
+    await editRequest(user(), r.id, edit({ serviceType: 'Model Unit Cleaning', roomSize: '' }))
+    expect(state.db._t.requests[0].roomSize).toBe('Modelo')
+    await expect(editRequest(user(), r.id, edit({ accessType: 'Other' }))).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('refuses a new date in the past', async () => {
+    const [r] = await one()
+    await expect(editRequest(user(), r.id, edit({ requestedDate: inDays(-1) }))).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('once Joyful moves it (question, proposed date, approval) it can no longer be edited or deleted', async () => {
+    const [r] = await one()
+    for (const status of ['in_review', 'needs_info', 'date_proposed', 'approved', 'rejected']) {
+      state.db._t.requests[0].status = status
+      await expect(editRequest(user(), r.id, edit({ unit: 'X' }))).rejects.toMatchObject({ status: 409 })
+      await expect(deleteRequest(user(), r.id)).rejects.toMatchObject({ status: 409 })
+      const detail = await getPortalRequest(user(), r.id)
+      expect(detail.status === 200 && detail.request.canEdit).toBe(false)
+    }
+    expect(state.db._t.requests).toHaveLength(1)
+    expect(state.db._t.requests[0].unit).toBe('1090-106')
+  })
+
+  it('not on another property', async () => {
+    const [r] = await one()
+    await expect(editRequest(user(['prop-B']), r.id, edit({ unit: 'X' }))).rejects.toMatchObject({ status: 403 })
+    await expect(deleteRequest(user(['prop-B']), r.id)).rejects.toMatchObject({ status: 403 })
+  })
+
+  it('deleting one of several units: the others stay, keep the photos and say so in their history', async () => {
+    const [a, b] = await one(['101', '102'])
+    state.db._t.photos.push({ id: 'ph1', requestId: a.id, storagePath: `${a.id}/x.jpg` })
+    await deleteRequest(user(), a.id)
+    expect(state.db._t.requests.map((r: Row) => r.id)).toEqual([b.id])
+    expect(state.db._t.photos[0].requestId).toBe(b.id)
+    expect(state.removed).toEqual([])
+    expect(state.db._t.events.find((e: Row) => e.kind === 'linked_deleted')).toMatchObject({ requestId: b.id, data: { unit: '101' } })
+    expect(state.db._t.events.find((e: Row) => e.kind === 'request_deleted')).toMatchObject({ requestId: null, internal: true, data: { unit: '101' } })
+  })
+
+  it('deleting a request on its own removes its photos from storage', async () => {
+    const [r] = await one()
+    state.db._t.photos.push({ id: 'ph1', requestId: r.id, storagePath: `${r.id}/x.jpg` })
+    await deleteRequest(user(), r.id)
+    expect(state.db._t.requests).toHaveLength(0)
+    expect(state.removed).toEqual([`${r.id}/x.jpg`])
   })
 })
