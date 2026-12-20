@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { deepCleanKind } from '@/lib/service-types'
 import { ABSENCE_TYPES, DEFAULT_PATTERN, absenceHours, workPatternOf } from '@/lib/staff-absence'
+import { overlappingPayroll, dayAlreadyPaid, type PaidRecord } from '@/lib/payroll-overlap'
 
 export async function GET(request: Request) {
   try {
@@ -32,10 +33,16 @@ export async function GET(request: Request) {
       orderBy: { name: 'asc' },
     })
 
-    const absencesOf = await periodAbsences(staffList.map(u => u.id), from, to)
+    const ids = staffList.map(u => u.id)
+    const [absencesOf, paidRows] = await Promise.all([
+      periodAbsences(ids, from, to),
+      overlappingPayroll(ids, from, to),
+    ])
+    const paidOf = new Map<string, PaidRecord[]>()
+    for (const p of paidRows) paidOf.set(p.userId, [...(paidOf.get(p.userId) ?? []), p])
 
     const results = await Promise.all(staffList.map(async (user) => ({
-      ...await payFor(user, fromDate, toDate),
+      ...await payFor(user, fromDate, toDate, paidOf.get(user.id) ?? []),
       // Shown next to the pay so the admin can decide on any adjustment;
       // nothing here changes the amount on its own.
       absences: absencesOf.get(user.id) ?? [],
@@ -48,13 +55,25 @@ export async function GET(request: Request) {
   }
 }
 
-// What the person earns in the period under their pay frequency.
-async function payFor(user: any, fromDate: Date, toDate: Date) {
+// What the person earns in the period under their pay frequency, leaving out
+// what an earlier payroll in the period already covered. `paidRecords` go back
+// to the screen (and are sent again when paying, see POST /api/payroll), and
+// `alreadyPaid` says there is nothing left to pay for this person.
+async function payFor(user: any, fromDate: Date, toDate: Date, paid: PaidRecord[]) {
+  const pay = await earnings(user, fromDate, toDate, paid)
+  const pending =
+    user.scheduleType === 'daily'       ? pay.workedDaysCount > 0 :
+    user.scheduleType === 'per_service' ? pay.count1BR + pay.count2BR + pay.count3BR + pay.countExtra > 0 :
+    true
+  return { ...pay, paidRecords: paid, alreadyPaid: paid.length > 0 && !pending }
+}
+
+async function earnings(user: any, fromDate: Date, toDate: Date, paid: PaidRecord[]) {
       const freq = user.scheduleType || 'weekly'
 
       if (freq === 'daily' || freq === 'per_service') {
         // Fetch all service assignments for this user in the date range
-        const assignments = await prisma.serviceStaff.findMany({
+        const all = await prisma.serviceStaff.findMany({
           where: {
             userId: user.id,
             service: {
@@ -68,6 +87,9 @@ async function payFor(user: any, fromDate: Date, toDate: Date) {
             },
           },
         })
+        // Days inside a period already paid were settled with that payroll.
+        const assignments = all.filter(a =>
+          !a.service.serviceDate || !dayAlreadyPaid(new Date(a.service.serviceDate).toISOString().slice(0, 10), paid))
 
         if (freq === 'daily') {
           // Unique calendar dates (YYYY-MM-DD) where they had at least 1 service

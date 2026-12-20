@@ -4,6 +4,7 @@ import { sendPayrollVoucher } from '@/lib/payroll-voucher'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { tipFund, PAYROLL_CATEGORY, TIPS_PAID_CATEGORY } from '@/lib/payroll-tips'
+import { overlappingPayroll } from '@/lib/payroll-overlap'
 
 // Standard working days per period — used to compute daily rate for proration
 const STD_DAYS: Record<string, number> = {
@@ -44,6 +45,25 @@ export async function POST(request: Request) {
 
     const staff = await prisma.user.findUnique({ where: { id: body.userId } })
     if (!staff) return NextResponse.json({ error: 'Staff not found' }, { status: 404 })
+
+    // One payment per person and period. A payroll already recorded for days
+    // in this period is only allowed through when the screen saw it when
+    // calculating (knownPaidIds) and so left those days out; otherwise it is
+    // a second payment for the same work (a recalculated range, a stale
+    // screen, another admin paying at the same time, an older app).
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.periodFrom ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(body.periodTo ?? '')) {
+      return NextResponse.json({ error: 'periodFrom and periodTo must be YYYY-MM-DD' }, { status: 400 })
+    }
+    const known  = new Set<string>(Array.isArray(body.knownPaidIds) ? body.knownPaidIds : [])
+    const unseen = (await overlappingPayroll([staff.id], body.periodFrom, body.periodTo)).filter(r => !known.has(r.id))
+    if (unseen.length > 0) {
+      const p = unseen[0]
+      return NextResponse.json({
+        error: `${staff.name} already has payroll #${p.payrollNumber} for ${p.periodFrom} to ${p.periodTo} ($${p.netPay.toFixed(2)}). Calculate again to see what is still pending.`,
+        code:  'already_paid',
+        paidRecords: unseen,
+      }, { status: 409 })
+    }
 
     const freq = staff.scheduleType || 'weekly'
     const periodFrom = new Date(body.periodFrom + 'T12:00:00')

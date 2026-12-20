@@ -72,11 +72,17 @@ interface CalcRow {
   jobTitle?:       string | null
   // Email the pay voucher goes to; null when switched off in their file.
   voucherTo?:      string | null
+  // Payroll already recorded for days in this period. Their days are left
+  // out of the counts above, and paying sends their ids back so the server
+  // knows this screen saw them.
+  paidRecords?:    { id: string; payrollNumber: number; periodFrom: string; periodTo: string; payDate: string | null; netPay: number }[]
+  // Nothing left to pay for this person in the period.
+  alreadyPaid?:    boolean
 }
 
 // Who the tip split ticks by default: staff who actually worked the period.
 function workedInPeriod(row: CalcRow) {
-  if (row.isOwner) return false
+  if (row.isOwner || row.alreadyPaid) return false
   if (row.scheduleType === 'daily') return row.workedDaysCount > 0
   if (row.scheduleType === 'per_service') return row.count1BR + row.count2BR + row.count3BR > 0
   return row.baseAmount > 0
@@ -178,6 +184,9 @@ export default function StaffPage() {
   // Paying state
   const [payingIds, setPayingIds]         = useState<Set<string>>(new Set())
   const [paidThisBatch, setPaidThisBatch] = useState<Set<string>>(new Set())
+  // Employees whose detail is open in the calculated payroll; all closed
+  // after each calculation.
+  const [openRows, setOpenRows] = useState<Set<string>>(new Set())
 
   // Tip fund for the calculated period and each person's share of it
   const [tipFund, setTipFund]         = useState<TipFund | null>(null)
@@ -319,6 +328,10 @@ export default function StaffPage() {
       const res  = await fetch(`/api/payroll/calculate?from=${fromDate}&to=${toDate}`)
       const rows: CalcRow[] = await res.json()
       setCalcRows(rows)
+      // Whoever was already paid for this period comes in locked, out of the
+      // total and of "Pay all".
+      setPaidThisBatch(new Set(rows.filter(r => r.alreadyPaid).map(r => r.userId)))
+      setOpenRows(new Set())
 
       const edits: Record<string, RowEdits>     = {}
       const unc:   Record<string, Set<string>>  = {}
@@ -363,6 +376,8 @@ export default function StaffPage() {
       tipAmount:     tipOf(row),
       // Emailed after the payment is saved, unless unticked on this row.
       sendVoucher:   !!row.voucherTo && !voucherSkip.has(row.userId),
+      // Earlier payroll in this period that the calculation already left out.
+      knownPaidIds:  (row.paidRecords ?? []).map(p => p.id),
     }
 
     if (freq === 'daily') {
@@ -876,6 +891,10 @@ export default function StaffPage() {
                   <div className="text-[10px] text-[#6b7280] mt-0.5">{t.staffPage.employeeCount(calcRows.length)}</div>
                 </div>
                 <div className="flex items-center gap-3">
+                  <button onClick={() => setOpenRows(openRows.size > 0 ? new Set() : new Set(calcRows.map(r => r.userId)))}
+                    className="text-[10px] font-semibold text-[#6b7280] hover:text-[#e8eaf0] transition-colors">
+                    {openRows.size > 0 ? t.staffPage.collapseAll : t.staffPage.expandAll}
+                  </button>
                   <div className="text-xs font-bold text-[#38d9a9]">
                     {t.staffPage.total}: ${totalPayout.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
@@ -900,37 +919,70 @@ export default function StaffPage() {
                   const activeDays = isDaily ? getActiveDays(row) : []
                   const unc        = uncheckedDays[row.userId] || new Set<string>()
 
+                  const isOpen   = openRows.has(row.userId)
+                  const lastPaid = row.paidRecords?.[row.paidRecords.length - 1]
+
                   return (
-                    <div key={row.userId} className={`transition-colors ${isPaid ? 'bg-[rgba(56,217,169,0.03)]' : ''}`}>
+                    <div key={row.userId} className={`transition-colors ${isPaid ? 'bg-[rgba(107,114,128,0.06)]' : ''}`}>
 
-                      {/* ── Employee row ── */}
-                      <div className="px-5 pt-4 pb-2 grid grid-cols-[200px_1fr_auto] gap-6 items-start">
-
-                        {/* Col 1: Identity */}
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0"
-                            style={{ background: 'rgba(79,142,247,0.2)', color: '#4f8ef7' }}>
-                            {initials(row.name)}
-                          </div>
-                          <div>
-                            <div className="text-xs font-semibold text-[#e8eaf0]">{row.name}</div>
-                            <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
-                              isPerSvc ? 'bg-[rgba(167,139,250,0.15)] text-[#a78bfa]' :
-                              isDaily  ? 'bg-[rgba(167,139,250,0.15)] text-[#a78bfa]'  :
-                              'bg-[rgba(79,142,247,0.15)] text-[#4f8ef7]'
-                            }`}>
-                              {PAY_FREQUENCIES.find(f => f.value === freq)?.label || freq}
-                            </span>
-                            {row.isOwner && (
-                              <span className="inline-block mt-0.5 ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[rgba(245,158,11,0.15)] text-[#f59e0b]">
-                                {row.jobTitle || t.staffPage.ownerBadge}
-                              </span>
-                            )}
-                          </div>
+                      {/* ── Employee header (always visible) ── */}
+                      <button type="button" aria-expanded={isOpen}
+                        onClick={() => setOpenRows(s => { const n = new Set(s); n.has(row.userId) ? n.delete(row.userId) : n.add(row.userId); return n })}
+                        className="w-full px-5 py-3 flex items-center gap-3 text-left hover:bg-[rgba(255,255,255,0.02)] transition-colors">
+                        {isOpen ? <ChevronUp size={14} className="text-[#6b7280] flex-shrink-0" /> : <ChevronDown size={14} className="text-[#6b7280] flex-shrink-0" />}
+                        <div className="w-9 h-9 rounded-lg flex items-center justify-center text-xs font-bold flex-shrink-0"
+                          style={isPaid ? { background: 'rgba(107,114,128,0.18)', color: '#6b7280' } : { background: 'rgba(79,142,247,0.2)', color: '#4f8ef7' }}>
+                          {initials(row.name)}
                         </div>
+                        <div className="flex-1 min-w-0">
+                          <div className={`text-xs font-semibold truncate ${isPaid ? 'text-[#6b7280]' : 'text-[#e8eaf0]'}`}>{row.name}</div>
+                          <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                            isPaid   ? 'bg-[rgba(107,114,128,0.15)] text-[#6b7280]' :
+                            isPerSvc || isDaily ? 'bg-[rgba(167,139,250,0.15)] text-[#a78bfa]' :
+                            'bg-[rgba(79,142,247,0.15)] text-[#4f8ef7]'
+                          }`}>
+                            {PAY_FREQUENCIES.find(f => f.value === freq)?.label || freq}
+                          </span>
+                          {row.isOwner && (
+                            <span className={`inline-block mt-0.5 ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              isPaid ? 'bg-[rgba(107,114,128,0.15)] text-[#6b7280]' : 'bg-[rgba(245,158,11,0.15)] text-[#f59e0b]'
+                            }`}>
+                              {row.jobTitle || t.staffPage.ownerBadge}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-right flex-shrink-0">
+                          <div className={`text-sm font-bold ${isPaid ? 'text-[#6b7280]' : 'text-[#e8eaf0]'}`}>
+                            ${(row.alreadyPaid && lastPaid ? lastPaid.netPay : net).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </div>
+                          {row.alreadyPaid && lastPaid && (
+                            <div className="text-[9px] text-[#6b7280]">#{lastPaid.payrollNumber}</div>
+                          )}
+                        </div>
+                        <span className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-bold whitespace-nowrap flex-shrink-0 ${
+                          isPaid ? 'bg-[rgba(107,114,128,0.15)] text-[#9ca3af]' : 'bg-[rgba(245,158,11,0.12)] text-[#f59e0b]'
+                        }`}>
+                          {isPaid && <CheckCircle2 size={11} />}
+                          {isPaid ? (row.alreadyPaid ? t.staffPage.alreadyPaid : t.staffPage.paid) : t.staffPage.pending}
+                        </span>
+                      </button>
+
+                      {isOpen && (<>
+                      {/* ── Employee detail ── */}
+                      <div className="px-5 pt-1 pb-2 pl-[4.25rem] grid grid-cols-[1fr_auto] gap-6 items-start">
 
                         {/* Col 2: Breakdown */}
                         <div className="space-y-2.5">
+
+                          {/* Payroll already recorded in this period */}
+                          {(row.paidRecords?.length ?? 0) > 0 && (
+                            <div className="text-[10px] text-[#38d9a9] space-y-0.5">
+                              {row.paidRecords!.map(p => (
+                                <div key={p.id}>{t.staffPage.alreadyPaidRecord(p.payrollNumber, fmt(p.periodFrom), fmt(p.periodTo), p.netPay.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</div>
+                              ))}
+                              {!row.alreadyPaid && <div className="text-[#6b7280]">{t.staffPage.onlyPendingShown}</div>}
+                            </div>
+                          )}
 
                           {/* ── DAILY: interactive day checkboxes ── */}
                           {isDaily && (
@@ -1057,7 +1109,7 @@ export default function StaffPage() {
                         <div className="flex flex-col items-end gap-2 pt-0.5">
                           {/* Amount */}
                           <div className="text-right">
-                            <div className={`text-lg font-bold ${isPaid ? 'text-[#38d9a9]' : 'text-[#e8eaf0]'}`}>
+                            <div className={`text-lg font-bold ${isPaid ? 'text-[#6b7280]' : 'text-[#e8eaf0]'}`}>
                               ${net.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </div>
                             {isDaily && activeDays.length > 0 && (
@@ -1100,8 +1152,8 @@ export default function StaffPage() {
 
                           {/* Pay button */}
                           {isPaid ? (
-                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(56,217,169,0.1)] text-[#38d9a9] text-xs font-semibold whitespace-nowrap">
-                              <CheckCircle2 size={12} />{t.staffPage.paid}
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[rgba(107,114,128,0.15)] text-[#9ca3af] text-xs font-semibold whitespace-nowrap">
+                              <CheckCircle2 size={12} />{row.alreadyPaid ? t.staffPage.alreadyPaid : t.staffPage.paid}
                             </div>
                           ) : (
                             <button onClick={() => payOne(row)} disabled={isPaying || (tipOf(row) > 0 && (tipsOver || tipLoading))}
@@ -1127,6 +1179,7 @@ export default function StaffPage() {
                           placeholder={t.staffPage.notesPlaceholder}
                           className="w-full px-3 py-1.5 bg-[#1e2330] border border-[#2a2f3d] rounded-lg text-xs text-[#e8eaf0] placeholder-[#4b5568] focus:outline-none focus:border-[#4f8ef7] disabled:opacity-40 transition-colors" />
                       </div>
+                      </>)}
                     </div>
                   )
                 })}
