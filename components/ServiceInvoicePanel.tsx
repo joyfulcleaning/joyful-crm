@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Receipt, FileText, Check, Loader2 } from 'lucide-react'
+import { Receipt, FileText, Check, Loader2, Mail, MessageSquare, Share2 } from 'lucide-react'
 import { computeInvoiceAmounts } from '@/lib/invoice-amounts'
 
 // Invoice one Private Customer service straight from its detail view, without
@@ -46,6 +46,7 @@ interface InvoiceInfo {
     id: string
     name: string
     email: string | null
+    phone: string | null
     paymentTermsDays: number | null
     defaultTaxRate: number | null
     defaultPaymentMethod: string | null
@@ -105,6 +106,13 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
   const [cardFeeRate, setCardFeeRate] = useState('3')
   const [tip, setTip] = useState('')
   const [notes, setNotes] = useState('')
+  const [payLinkProvider, setPayLinkProvider] = useState<'none' | 'stripe' | 'square'>('none')
+
+  // Sending: email goes out from the server; text and share hand a message
+  // with a no-login PDF link to Messages / the share sheet.
+  const [sendBusy, setSendBusy] = useState<'email' | 'sms' | 'share' | null>(null)
+  const [emailConfirm, setEmailConfirm] = useState(false)
+  const [note, setNote] = useState('')
 
   const [reloadKey, setReloadKey] = useState(0)
   const serviceId = service?.id
@@ -136,7 +144,9 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
     setCardFeeRate(String(info.cardFeeRate))
     setTip('')
     setNotes('')
+    setPayLinkProvider('none')
     setError('')
+    setNote('')
     setFormOpen(true)
   }
 
@@ -219,15 +229,104 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
         throw new Error(err.error || 'Failed to create the invoice.')
       }
       const created = await res.json()
+      let msg = `Invoice ${created.invoiceNumber} created — send it below.`
+      if (payLinkProvider !== 'none') {
+        // A failed link isn't a failed invoice: it stays created either way.
+        const linkRes = await fetch(`/api/invoices/${created.id}/payment-link`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ provider: payLinkProvider }),
+        }).catch(() => null)
+        if (!linkRes?.ok) {
+          const err = await linkRes?.json().catch(() => ({}))
+          msg = `Invoice ${created.invoiceNumber} created, but the payment link failed${err?.error ? `: ${err.error}` : ''}. You can add it from View invoice.`
+        }
+      }
       setFormOpen(false)
+      setNote(msg)
       setReloadKey(k => k + 1)
-      // Straight to the preview: from there it can get a Stripe/Square link
-      // and be emailed, same as from Finances.
-      onOpenInvoice(created)
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : 'Failed to create the invoice.')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function sendEmail(invoiceId: string, to: string) {
+    setSendBusy('email')
+    setError('')
+    try {
+      const res = await fetch(`/api/invoices/${invoiceId}/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toEmail: to }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || 'Failed to send the email.')
+      }
+      setEmailConfirm(false)
+      setNote(`Emailed to ${to} ✓`)
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Failed to send the email.')
+    } finally {
+      setSendBusy(null)
+    }
+  }
+
+  async function prepareMessage(invoiceId: string, channel: 'sms' | 'share') {
+    const res = await fetch(`/api/invoices/${invoiceId}/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || 'Could not prepare the message.')
+    return data as { message: string; link: string; phone: string | null }
+  }
+
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); return true } catch { return false }
+  }
+
+  async function sendText(invoiceId: string) {
+    setSendBusy('sms')
+    setError('')
+    try {
+      const { message, phone } = await prepareMessage(invoiceId, 'sms')
+      const copied = await copy(message)
+      // Opens Messages on a phone or a Mac; on a PC it may do nothing, which
+      // is why the message is also on the clipboard.
+      window.location.href = `sms:${(phone || '').replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(message)}`
+      setNote(`Opening Messages for ${phone}${copied ? ' — the message is also copied, paste it if Messages does not open.' : '.'}`)
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not prepare the text.')
+    } finally {
+      setSendBusy(null)
+    }
+  }
+
+  async function shareInvoice(invoiceId: string, invoiceNumber: string) {
+    setSendBusy('share')
+    setError('')
+    try {
+      const { message } = await prepareMessage(invoiceId, 'share')
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: `Invoice ${invoiceNumber}`, text: message })
+          return
+        } catch (err) {
+          // Closing the share sheet is not a failure.
+          if (err instanceof DOMException && err.name === 'AbortError') return
+        }
+      }
+      setNote((await copy(message))
+        ? 'Message with the invoice link copied — paste it in WhatsApp, Messenger or anywhere else.'
+        : message)
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : 'Could not share the invoice.')
+    } finally {
+      setSendBusy(null)
     }
   }
 
@@ -253,16 +352,7 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
             </div>
           </div>
         </div>
-        {inv ? (
-          <button
-            type="button"
-            onClick={() => openInvoice(inv.id)}
-            disabled={opening}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--border)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-all disabled:opacity-50"
-          >
-            {opening ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />} View invoice
-          </button>
-        ) : !formOpen && (
+        {!inv && !formOpen && (
           <button
             type="button"
             onClick={openForm}
@@ -275,6 +365,59 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
         )}
       </div>
 
+      {inv && (() => {
+        const email = info.client?.email || ''
+        const phone = info.client?.phone || ''
+        const btn = 'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[var(--border)] text-xs font-semibold text-[var(--muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-all disabled:opacity-40 disabled:cursor-not-allowed'
+        return (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <button type="button" onClick={() => openInvoice(inv.id)} disabled={opening} className={btn}>
+                {opening ? <Loader2 size={12} className="animate-spin" /> : <FileText size={12} />} View invoice
+              </button>
+              <button
+                type="button"
+                onClick={() => { setEmailConfirm(v => !v); setError('') }}
+                disabled={!email || sendBusy !== null}
+                title={email ? `Email it to ${email}` : 'No email on file — add one in the client profile'}
+                className={btn}
+              >
+                {sendBusy === 'email' ? <Loader2 size={12} className="animate-spin" /> : <Mail size={12} />} Email
+              </button>
+              <button
+                type="button"
+                onClick={() => sendText(inv.id)}
+                disabled={!phone || sendBusy !== null}
+                title={phone ? `Text it to ${phone}` : 'No phone on file — add one in the client profile'}
+                className={btn}
+              >
+                {sendBusy === 'sms' ? <Loader2 size={12} className="animate-spin" /> : <MessageSquare size={12} />} Text
+              </button>
+              <button
+                type="button"
+                onClick={() => shareInvoice(inv.id, inv.invoiceNumber)}
+                disabled={sendBusy !== null}
+                title="Share the invoice link another way"
+                className={btn}
+              >
+                {sendBusy === 'share' ? <Loader2 size={12} className="animate-spin" /> : <Share2 size={12} />} Share
+              </button>
+            </div>
+
+            {emailConfirm && email && (
+              <div className="flex items-center justify-between gap-2 p-2 bg-[var(--surface)] border border-[var(--border)] rounded-lg">
+                <span className="text-[11px] text-[var(--text)]">Send {inv.invoiceNumber} (PDF attached) to <span className="font-semibold">{email}</span>?</span>
+                <div className="flex gap-2 shrink-0">
+                  <button type="button" onClick={() => setEmailConfirm(false)} className="px-2.5 py-1 rounded-md border border-[var(--border)] text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--text)]">Cancel</button>
+                  <button type="button" onClick={() => sendEmail(inv.id, email)} disabled={sendBusy !== null} className="px-2.5 py-1 rounded-md bg-[var(--accent)] text-white text-[11px] font-semibold disabled:opacity-50">Send</button>
+                </div>
+              </div>
+            )}
+          </>
+        )
+      })()}
+
+      {note && !formOpen && <div className="text-[10px] text-[#38d9a9] break-words">{note}</div>}
       {error && !formOpen && <div className="text-[10px] text-[#f87171]">{error}</div>}
 
       {formOpen && !inv && (
@@ -327,6 +470,33 @@ export default function ServiceInvoicePanel({ service, onOpenInvoice }: Props) {
               <label className={labelCls}>Tip</label>
               <input type="number" step="0.01" min="0" value={tip} placeholder="0.00" onChange={e => setTip(e.target.value)} className={inputCls} />
             </div>
+          </div>
+
+          <div>
+            <label className={labelCls}>Payment link (optional)</label>
+            <div className="flex gap-2">
+              {([
+                { key: 'none' as const, label: 'None', color: 'var(--muted)' },
+                { key: 'stripe' as const, label: 'Stripe', color: '#635bff' },
+                { key: 'square' as const, label: 'Square', color: '#3e9c5f' },
+              ]).map(o => {
+                const active = payLinkProvider === o.key
+                return (
+                  <button
+                    key={o.key}
+                    type="button"
+                    onClick={() => setPayLinkProvider(o.key)}
+                    className="flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-all"
+                    style={{ borderColor: active ? o.color : 'var(--border)', color: active ? o.color : 'var(--muted)' }}
+                  >
+                    {o.label}
+                  </button>
+                )
+              })}
+            </div>
+            {payLinkProvider !== 'none' && (
+              <p className="text-[10px] text-[var(--muted)] mt-1">Created with the invoice, so the text and share messages include it.</p>
+            )}
           </div>
 
           <div>
