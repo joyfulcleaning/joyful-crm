@@ -15,6 +15,8 @@ import {
 import { clientActor, recordEvent } from './events'
 import { getPortalService, type PortalServiceView } from './services'
 import { loadTimeGate, type TimeGate } from './time-visibility'
+import { closedInfo, portalClosedMessage, type ClosedDaysConfig } from '@/lib/closed-days'
+import { loadClosedDays } from '@/lib/closed-days-server'
 
 // ─── Client Portal requests: create, list, read ───────────────────────────────
 
@@ -83,9 +85,12 @@ export function canEditRequest(r: { status: string; serviceId: string | null }):
 }
 
 // Requested dates: today (business day) through a year ahead.
-export function dateProblem(ymd: string, today = todayYmd()): string | null {
+// `closed` (Settings → Business Hours) refuses the days Joyful doesn't work.
+export function dateProblem(ymd: string, today = todayYmd(), closed?: ClosedDaysConfig): string | null {
   if (ymd < today) return 'The requested date is in the past.'
   if (ymd > addDaysYmd(today, MAX_DAYS_AHEAD)) return 'Requested dates can be up to a year ahead.'
+  const info = closed ? closedInfo(ymd, closed, { portal: true }) : null
+  if (info) return portalClosedMessage(ymd, info.publicReason)
   return null
 }
 
@@ -113,8 +118,9 @@ export type CreateResult =
 export async function createPortalRequests(user: PortalPrincipal, input: RequestCreateInput): Promise<CreateResult> {
   if (!canAccessClient(user, input.propertyId)) return { ok: false, status: 403, error: 'You do not have access to this property.' }
   const today = todayYmd()
+  const closed = await loadClosedDays()
   for (const u of input.units) {
-    const problem = dateProblem(u.requestedDate, today)
+    const problem = dateProblem(u.requestedDate, today, closed)
     if (problem) return { ok: false, status: 400, error: `${u.unit}: ${problem}` }
   }
 

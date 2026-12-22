@@ -7,6 +7,7 @@ import { applyTheme } from '@/lib/theme'
 import { useI18n, Lang, Dict } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
 import { StripeIcon, SquareIcon } from '@/components/icons/PaymentIcons'
+import ClosedDaysCalendar from '@/components/settings/ClosedDaysCalendar'
 
 // ── Defaults ──────────────────────────────────────────────────────
 const DAYS     = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -536,8 +537,10 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Business Hours */}
+            {/* Business Hours + closed days */}
             <div className={cardCls}>
+              <div className="grid grid-cols-1 xl:grid-cols-[auto_minmax(0,1fr)] gap-8">
+              <div>
               <div className={sectionTitle}>{t.settings.business.businessHours}</div>
               <div className="space-y-2.5">
                 {DAYS.map((day, i) => {
@@ -561,6 +564,11 @@ export default function SettingsPage() {
                     </div>
                   )
                 })}
+              </div>
+              </div>
+              <div className="xl:border-l xl:border-[#2a2f3d] xl:pl-8 min-w-0">
+                <ClosedDaysCalendar cfg={cfg} set={set} isAdmin={isAdmin} />
+              </div>
               </div>
             </div>
 

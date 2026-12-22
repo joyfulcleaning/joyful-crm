@@ -32,6 +32,11 @@ function matches(row: Row, where: Row = {}): boolean {
   })
 }
 
+const OPEN_EVERY_DAY = [
+  ...['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map(d => ({ key: `hours.${d}.open`, value: 'true' })),
+  { key: 'closed.holidays', value: '' },
+]
+
 function makeDb() {
   const t = {
     clients: new Map<string, Row>(),
@@ -136,7 +141,9 @@ function makeDb() {
       findFirst: async () => ({ id: 'staff-joyful', name: 'JOYFUL CLEANING' }),
       findUnique: async ({ where }: any) => ({ id: where.id, name: 'Julio (admin)' }),
     },
-    setting: { findUnique: async () => null },
+    // Settings → Business Hours: every day open and no holidays, so the
+    // relative dates these tests use never land on a closed day.
+    setting: { findUnique: async () => null, findMany: async () => OPEN_EVERY_DAY },
     auditLog: { create: async ({ data }: any) => { t.audit.push(data); return data } },
     $transaction: async (fn: (tx: any) => Promise<unknown>) => {
       const run = lock.then(() => fn(db))

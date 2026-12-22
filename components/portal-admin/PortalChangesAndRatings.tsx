@@ -5,6 +5,7 @@ import { Star } from 'lucide-react'
 import { useSyncPoll } from '@/lib/useSyncPoll'
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
+import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 
 // Requests → Client Portal: reschedule / cancellation requests on services
 // Joyful scheduled in the CRM (no portal request behind them), and client
@@ -57,8 +58,10 @@ export function PortalServiceChanges({ onChanged }: { onChanged: () => void }) {
 }
 
 function ChangeCard({ c, onDone }: { c: Change; onDone: () => void }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const s = t.portalRequestsPanel
+  // Days Joyful doesn't work: warn, never block (Settings → Business Hours).
+  const closedCfg = useClosedDays()
   const [date, setDate] = useState(c.newDate || c.service.date)
   const [time, setTime] = useState(c.service.time)
   const [note, setNote] = useState('')
@@ -67,6 +70,7 @@ function ChangeCard({ c, onDone }: { c: Change; onDone: () => void }) {
   const pending = c.status === 'pending'
 
   async function resolve(action: 'approve' | 'reject') {
+    if (action === 'approve' && c.kind === 'reschedule' && !confirmClosedDays(closedLines([date], closedCfg, t, lang), t, 'date')) return
     if (action === 'approve' && !confirm(s.changeApproveConfirm(c.kind))) return
     setSaving(true); setError(null)
     try {
@@ -102,6 +106,9 @@ function ChangeCard({ c, onDone }: { c: Change; onDone: () => void }) {
               <input type="date" className={inputCls} value={date} onChange={e => setDate(e.target.value)} aria-label={s.date} />
               <input type="time" className={inputCls} value={time} onChange={e => setTime(e.target.value)} aria-label={s.time} />
             </div>
+          )}
+          {c.kind === 'reschedule' && (
+            <ClosedDayNotice dates={[date]} cfg={closedCfg} />
           )}
           <textarea rows={2} className={inputCls} placeholder={s.changeNote} value={note} onChange={e => setNote(e.target.value)} />
           {error && <div className="text-xs text-[#f87171]">{error}</div>}

@@ -9,6 +9,8 @@ import { UNIT_ACCESS_OPTIONS } from '@/lib/portal/constants'
 import { FIXED_ROOM_SIZE, PORTAL_SERVICE_TYPES, ROOM_SIZES } from '@/lib/service-types'
 import Icon from '@/components/portal/Icon'
 import RequestDetail from '@/components/portal/RequestDetail'
+import { closedDaysBetween } from '@/lib/closed-days'
+import { loadClosedDays } from '@/lib/closed-days-server'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Request' }
@@ -34,13 +36,15 @@ export default async function PortalRequestPage({ params }: Props) {
     )
   }
   const today = todayYmd()
+  const maxDate = addDaysYmd(today, MAX_DAYS_AHEAD)
+  const closedDays = closedDaysBetween(today, maxDate, await loadClosedDays(), { portal: true })
   return (
     <RequestDetail
       r={result.request}
       today={today}
       editOptions={{
         roomSizes: ROOM_SIZES, serviceTypes: PORTAL_SERVICE_TYPES, fixedSizes: FIXED_ROOM_SIZE,
-        accessOptions: UNIT_ACCESS_OPTIONS, today, maxDate: addDaysYmd(today, MAX_DAYS_AHEAD),
+        accessOptions: UNIT_ACCESS_OPTIONS, today, maxDate, closedDays,
       }}
     />
   )

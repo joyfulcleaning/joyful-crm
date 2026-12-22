@@ -8,6 +8,8 @@ import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
 import { calcPrices, calcPrivatePrices, isAutoPriced } from '@/lib/pricing'
 import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind, pricedLike } from '@/lib/service-types'
+import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
+import { useI18n } from '@/lib/i18n'
 
 
 // 30-min slots 7:00 AM – 9:00 PM stored as "HH:mm" (24h)
@@ -131,6 +133,9 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
   const [clients, setClients] = useState<any[]>([])
   const [staff, setStaff] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  // Days Joyful doesn't work: warn, never block (Settings → Business Hours).
+  const closedCfg = useClosedDays()
+  const { t, lang } = useI18n()
   const [error, setError] = useState('')
   const [pricedFromMgmt, setPricedFromMgmt] = useState(false)
   const [clientModalOpen, setClientModalOpen] = useState(false)
@@ -367,6 +372,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
       setError('Configure recurrence days and end condition before saving.')
       return
     }
+    if (!confirmClosedDays(closedLines(isRecurring ? generatedDates : [form.serviceDate], closedCfg, t, lang), t)) return
     setLoading(true)
     setError('')
     try {
@@ -531,6 +537,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
                 onChange={e => set('serviceDate', e.target.value)}
                 className="w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)] transition-colors"
               />
+              <ClosedDayNotice dates={isRecurring ? generatedDates : [form.serviceDate]} cfg={closedCfg} />
             </div>
             <div>
               <label className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5">

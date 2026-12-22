@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { portalRoomSize } from '@/lib/service-types'
+import { portalClosedMessage, type ClosedDay } from '@/lib/closed-days'
 
 export type EditOptions = {
   roomSizes: string[]
@@ -11,6 +12,8 @@ export type EditOptions = {
   accessOptions: string[]
   today: string
   maxDate: string
+  // Days Joyful doesn't work (Settings → Business Hours).
+  closedDays: ClosedDay[]
 }
 
 export type EditBody = {
@@ -51,12 +54,13 @@ export default function EditRequestModal({ r, opts, busy, error, close, save }: 
   const fixed = f.serviceType in opts.fixedSizes
   const dateMoved = f.requestedDate !== r.requestedDate
   const pastDate = dateMoved && !!f.requestedDate && f.requestedDate < opts.today
+  const closed = dateMoved ? opts.closedDays.find(c => c.date === f.requestedDate) : undefined
   const missing = !f.unit.trim() || !f.roomSize || !f.serviceType || !f.requestedDate || !f.accessType || (f.accessType === 'Other' && !f.accessDetail.trim())
   const bad = (cond: boolean) => (tried && cond ? ' bad' : '')
 
   function submit() {
     setTried(true)
-    if (missing || pastDate) return
+    if (missing || pastDate || closed) return
     save(f)
   }
 
@@ -71,9 +75,10 @@ export default function EditRequestModal({ r, opts, busy, error, close, save }: 
             <label className="lbl" htmlFor="er-u">Building / unit <em className="req">*</em></label>
             <input id="er-u" className="inp" value={f.unit} maxLength={60} onChange={e => set('unit', e.target.value)} />
           </div>
-          <div className={'fld' + bad(!f.requestedDate || pastDate)}>
+          <div className={'fld' + bad(!f.requestedDate || pastDate) + (closed ? ' bad' : '')}>
             <label className="lbl" htmlFor="er-d">Requested date <em className="req">*</em></label>
             <input id="er-d" type="date" className="inp" min={opts.today} max={opts.maxDate} value={f.requestedDate} onChange={e => set('requestedDate', e.target.value)} />
+            {closed && <small className="cl-msg" role="alert">{portalClosedMessage(closed.date, closed.reason)}</small>}
           </div>
           <div className={'fld' + bad(!f.serviceType)}>
             <label className="lbl" htmlFor="er-s">Service type <em className="req">*</em></label>

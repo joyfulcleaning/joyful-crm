@@ -7,6 +7,10 @@ import { getPortalService } from '@/lib/portal/services'
 import { todayYmd } from '@/lib/portal/dates'
 import Icon from '@/components/portal/Icon'
 import ServiceDetail from '@/components/portal/ServiceDetail'
+import { addDaysYmd } from '@/lib/portal/dates'
+import { MAX_DAYS_AHEAD } from '@/lib/portal/requests'
+import { closedDaysBetween } from '@/lib/closed-days'
+import { loadClosedDays } from '@/lib/closed-days-server'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Service' }
@@ -31,5 +35,7 @@ export default async function PortalServicePage({ params }: Props) {
       </div>
     )
   }
-  return <ServiceDetail s={result.service} today={todayYmd()} />
+  const today = todayYmd()
+  const closedDays = closedDaysBetween(today, addDaysYmd(today, MAX_DAYS_AHEAD), await loadClosedDays(), { portal: true })
+  return <ServiceDetail s={result.service} today={today} closedDays={closedDays} />
 }

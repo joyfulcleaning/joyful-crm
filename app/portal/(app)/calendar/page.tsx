@@ -3,9 +3,11 @@ import { redirect } from 'next/navigation'
 import { getPortalUserFromCookies } from '@/lib/portal/auth'
 import { getPortalBase } from '@/lib/portal/base'
 import { listPortalServices, SERVICE_HISTORY_DAYS } from '@/lib/portal/services'
-import { listPortalRequests } from '@/lib/portal/requests'
+import { listPortalRequests, MAX_DAYS_AHEAD } from '@/lib/portal/requests'
 import { loadPortalProperties } from '@/lib/portal/properties'
-import { todayYmd } from '@/lib/portal/dates'
+import { addDaysYmd, todayYmd } from '@/lib/portal/dates'
+import { closedDaysBetween } from '@/lib/closed-days'
+import { loadClosedDays } from '@/lib/closed-days-server'
 import PortalCalendar, { type CalEvent } from '@/components/portal/PortalCalendar'
 
 export const dynamic = 'force-dynamic'
@@ -38,12 +40,14 @@ export default async function CalendarPage() {
       status: r.status, statusLabel: r.statusLabel, statusCls: r.statusCls, unconfirmed: true,
     })),
   ]
+  const today = todayYmd()
   return (
     <PortalCalendar
       events={events}
       properties={properties.map(p => ({ id: p.id, name: p.name }))}
-      today={todayYmd()}
+      today={today}
       historyDays={SERVICE_HISTORY_DAYS}
+      closedDays={closedDaysBetween(today, addDaysYmd(today, MAX_DAYS_AHEAD), await loadClosedDays(), { portal: true })}
     />
   )
 }

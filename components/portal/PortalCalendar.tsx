@@ -9,6 +9,7 @@ import { usePortalBase } from './PortalBase'
 import { APPROX_NOTE, approxTime } from '@/lib/portal/dates'
 import type { PortalStatusKey } from '@/lib/portal/request-status'
 import { portalSizeShort } from '@/lib/service-types'
+import type { ClosedDay } from '@/lib/closed-days'
 
 export type CalEvent = {
   id: string
@@ -79,11 +80,13 @@ const dotStyle = (e: CalEvent): CSSProperties => {
 const evCls = (e: CalEvent, base: string) =>
   base + (e.unconfirmed ? ' dash' : '') + (e.status === 'cancelled' ? ' can' : '') + (e.change ? ' chg' : '')
 
-export default function PortalCalendar({ events, properties, today, historyDays }: {
+export default function PortalCalendar({ events, properties, today, historyDays, closedDays }: {
   events: CalEvent[]
   properties: { id: string; name: string }[]
   today: string
   historyDays: number
+  // Days Joyful doesn't work (Settings → Business Hours): no "+" on them.
+  closedDays: ClosedDay[]
 }) {
   const base = usePortalBase()
   const router = useRouter()
@@ -117,7 +120,15 @@ export default function PortalCalendar({ events, properties, today, historyDays 
     : `${fmt(toKey(wStart), { month: 'short', day: 'numeric' })} – ${fmt(toKey(wEnd), wStart.getUTCMonth() === wEnd.getUTCMonth() ? { day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })}`
   const inRange = (k: string) => view === 'month' ? k.slice(0, 7) === toKey(first).slice(0, 7) : k >= toKey(wStart) && k <= toKey(wEnd)
   const listEvents = visible.filter(e => inRange(e.date)).sort((x, y) => x.date.localeCompare(y.date) || byDayOrder(x, y))
-  const newOn = (k: string | null) => router.push(`${base}/new${k ? `?date=${k}` : ''}`)
+  const closedMap = new Map(closedDays.map(c => [c.date, c.reason]))
+  const isClosed = (k: string) => k >= today && closedMap.has(k)
+  const closedLabel = (k: string) => closedMap.get(k) || 'Closed'
+  // A day where Joyful scheduled something for this client anyway (the office
+  // can book a closed day) shows the service, not the "Closed" look. New
+  // requests stay off either way.
+  const bookedDays = new Set(events.filter(e => e.status !== 'cancelled').map(e => e.date))
+  const looksClosed = (k: string) => isClosed(k) && !bookedDays.has(k)
+  const newOn = (k: string | null) => router.push(`${base}/new${k && !isClosed(k) ? `?date=${k}` : ''}`)
   // Calendar entries show the unit's size (1BR, 2BR…) instead of the service
   // type; the type stays in the tooltip, the day panel and the list.
   const sizeOrType = (e: CalEvent) => portalSizeShort(e.roomSize) ?? e.serviceType.replace(/ (Cleaning|Unit Turn)$/, '')
@@ -173,11 +184,12 @@ export default function PortalCalendar({ events, properties, today, historyDays 
               const past = k < today
               const evs = byDay[k] || []
               return (
-                <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past ? ' can' : '') + (k === selected ? ' sel' : '')}
+                <div key={k} className={'cd' + (out ? ' out' : '') + (past && !out ? ' past' : '') + (k === today ? ' today' : '') + (!past && !isClosed(k) ? ' can' : '') + (looksClosed(k) ? ' closed' : '') + (k === selected ? ' sel' : '')}
                   role="button" tabIndex={0} aria-pressed={k === selected} aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} item${evs.length === 1 ? '' : 's'}`}
                   onClick={() => pick(k)} onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(k) } }}>
                   <span className="dn">{d.getUTCDate()}</span>
-                  {!past && <button className="add" title="Request a unit turn on this day" aria-label="Request a unit turn on this day" onClick={e => { e.stopPropagation(); newOn(k) }}>+</button>}
+                  {looksClosed(k) && <span className="cl-tag" title="Joyful is closed — no requests this day">{closedLabel(k)}</span>}
+                  {!past && !isClosed(k) && <button className="add" title="Request a unit turn on this day" aria-label="Request a unit turn on this day" onClick={e => { e.stopPropagation(); newOn(k) }}>+</button>}
                   {evs.slice(0, 3).map(e => (
                     <Link key={e.id} href={base + e.href} className={evCls(e, 'ev')} style={{ background: COLORS[e.status].bg, color: COLORS[e.status].color }}
                       onClick={ev => ev.stopPropagation()}
@@ -198,7 +210,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
             const past = k < today
             const evs = byDay[k] || []
             return (
-              <div key={k} className={'wd' + (k === today ? ' today' : '') + (past ? ' past' : '') + (k === selected ? ' sel' : '')}>
+              <div key={k} className={'wd' + (k === today ? ' today' : '') + (past ? ' past' : '') + (looksClosed(k) ? ' closed' : '') + (k === selected ? ' sel' : '')}>
                 <button className="wd-h" aria-pressed={k === selected} onClick={() => pick(k)}><span>{fmt(k, { weekday: 'short' })}</span><b>{d.getUTCDate()}</b></button>
                 <div className="wd-b">
                   {evs.map(e => {
@@ -214,7 +226,8 @@ export default function PortalCalendar({ events, properties, today, historyDays 
                       </Link>
                     )
                   })}
-                  {!past && <button className="wadd" onClick={() => newOn(k)}><Icon n="plus" />Request</button>}
+                  {looksClosed(k) && <span className="cl-tag">{closedLabel(k)}</span>}
+                  {!past && !isClosed(k) && <button className="wadd" onClick={() => newOn(k)}><Icon n="plus" />Request</button>}
                 </div>
               </div>
             )
@@ -231,7 +244,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
             const out = d.getUTCMonth() !== first.getUTCMonth()
             const evs = byDay[k] || []
             return (
-              <button key={k} className={'md' + (out ? ' out' : '') + (k < today ? ' past' : '') + (k === today ? ' today' : '') + (k === selected ? ' sel' : '')}
+              <button key={k} className={'md' + (out ? ' out' : '') + (k < today ? ' past' : '') + (looksClosed(k) ? ' closed' : '') + (k === today ? ' today' : '') + (k === selected ? ' sel' : '')}
                 aria-pressed={k === selected}
                 aria-label={`${fmt(k, { weekday: 'long', month: 'long', day: 'numeric' })}, ${evs.length} item${evs.length === 1 ? '' : 's'}`}
                 onClick={() => pick(k)}>
@@ -253,6 +266,7 @@ export default function PortalCalendar({ events, properties, today, historyDays 
         <span><i style={{ background: '#fff', boxShadow: 'inset 0 0 0 1.5px #4a3aa8' }}></i>Request — not confirmed yet</span>
         <span><i style={{ background: '#dff3ec', boxShadow: 'inset 0 0 0 2px #c9921b' }}></i>↻ Change requested</span>
         <span><i style={{ background: '#fbe3e7' }}></i><s>Cancelled</s></span>
+        {closedDays.length > 0 && <span><i className="cl-sw"></i>Closed — no requests</span>}
         <span style={{ marginLeft: 'auto', color: 'var(--mute)' }}>Times are approximate · Click a day to see its services · + to request a unit turn</span>
       </div>
       {anchor < tooOld && <p style={{ fontSize: 13, marginTop: 8 }}>The calendar shows the last {historyDays} days and everything ahead.</p>}
@@ -264,12 +278,13 @@ export default function PortalCalendar({ events, properties, today, historyDays 
             <span className="dayp-n">
               {dayLive === 0 && dayCancelled === 0 ? 'Nothing scheduled' : `${dayLive} service${dayLive === 1 ? '' : 's'}`}
               {dayCancelled > 0 ? ` · ${dayCancelled} cancelled` : ''}{selected === today ? ' · Today' : ''}
+              {looksClosed(selected) ? ` · Joyful is closed${closedMap.get(selected) ? ` (${closedMap.get(selected)})` : ''}` : ''}
             </span>
           </div>
-          {!selectedPast && <button className="btn btn-p btn-sm" onClick={() => newOn(selected)}><Icon n="plus" />Request a unit turn on this day</button>}
+          {!selectedPast && !isClosed(selected) && <button className="btn btn-p btn-sm" onClick={() => newOn(selected)}><Icon n="plus" />Request a unit turn on this day</button>}
         </div>
         {dayEvents.length === 0 && (
-          <div className="empty"><b>No services on this day</b>{selectedPast ? 'Pick another day on the calendar.' : 'Use the button above to request a unit turn.'}</div>
+          <div className="empty"><b>No services on this day</b>{selectedPast || isClosed(selected) ? 'Pick another day on the calendar.' : 'Use the button above to request a unit turn.'}</div>
         )}
         {dayEvents.map(e => (
           <Link className={'row dr' + (e.status === 'cancelled' ? ' can' : '')} key={e.id} href={base + e.href}>

@@ -5,6 +5,7 @@ import { Eye, Image as ImageIcon, RefreshCw, X } from 'lucide-react'
 import { useSyncPoll } from '@/lib/useSyncPoll'
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
+import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 import { PortalRatings, PortalServiceChanges } from './PortalChangesAndRatings'
 
 // Requests → Client Portal tab (admin). Unit turn requests clients send from
@@ -276,7 +277,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  // Days Joyful doesn't work: warn, never block (Settings → Business Hours).
+  const closedCfg = useClosedDays()
+  const closedOk = (date: string | undefined) => !date || confirmClosedDays(closedLines([date], closedCfg, t, lang), t, 'date')
   const s = t.portalRequestsPanel
   const [d, setD] = useState<Detail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -316,6 +320,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
   }, [])
 
   async function act(body: Record<string, unknown>, confirmText?: string) {
+    if (typeof body.date === 'string' && !closedOk(body.date)) return
     if (confirmText && !confirm(confirmText)) return
     setSaving(true)
     setError(null)
@@ -333,6 +338,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
   }
 
   async function resolveChange(changeId: string, kind: string, action: 'approve' | 'reject') {
+    if (action === 'approve' && kind === 'reschedule' && !closedOk(change.date)) return
     if (action === 'approve' && !confirm(s.changeApproveConfirm(kind))) return
     setSaving(true)
     setError(null)
@@ -395,7 +401,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                 <Field label={s.changeReason}>{pendingChange.reason}</Field>
                 {pendingChange.kind === 'reschedule' && (
                   <div className="grid grid-cols-2 gap-3">
-                    <div><label className={labelCls}>{s.date}</label><input type="date" className={inputCls} value={change.date} onChange={e => setChange(c => ({ ...c, date: e.target.value }))} /></div>
+                    <div><label className={labelCls}>{s.date}</label><input type="date" className={inputCls} value={change.date} onChange={e => setChange(c => ({ ...c, date: e.target.value }))} /><ClosedDayNotice dates={[change.date]} cfg={closedCfg} /></div>
                     <div><label className={labelCls}>{s.time}</label><input type="time" className={inputCls} value={change.time} onChange={e => setChange(c => ({ ...c, time: e.target.value }))} /></div>
                   </div>
                 )}
@@ -468,7 +474,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                 {(tab === 'approve' || tab === 'propose') && (
                   <>
                     <div className="grid grid-cols-2 gap-3">
-                      <div><label className={labelCls}>{s.date}</label><input type="date" className={inputCls} value={form.date} min={d.today} onChange={set('date')} /></div>
+                      <div><label className={labelCls}>{s.date}</label><input type="date" className={inputCls} value={form.date} min={d.today} onChange={set('date')} /><ClosedDayNotice dates={[form.date]} cfg={closedCfg} /></div>
                       <div><label className={labelCls}>{s.time}</label><input type="time" className={inputCls} value={form.time} onChange={set('time')} /></div>
                       <div><label className={labelCls}>{s.basePrice}</label><input type="number" min="0" step="0.01" className={inputCls} value={form.basePrice} onChange={set('basePrice')} /></div>
                       {tab === 'approve' && <div><label className={labelCls}>{s.additionalFee}</label><input type="number" min="0" step="0.01" className={inputCls} value={form.additionalFee} onChange={set('additionalFee')} /></div>}

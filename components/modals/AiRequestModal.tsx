@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Bot, Check, Globe, X, Calendar as CalendarIcon } from 'lucide-react'
 import { HOURLY_SLOTS } from '@/lib/scheduling'
 import { useI18n } from '@/lib/i18n'
+import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 
 const TYPE_LABELS: Record<string, string> = {
   schedule_service: 'Schedule Service',
@@ -413,7 +414,9 @@ export default function AiRequestModal({
   const [customerMessage, setCustomerMessage] = useState('')
   const [notifyCustomer, setNotifyCustomer] = useState(true)
   const [saving, setSaving] = useState(false)
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  // Days Joyful doesn't work: warn, never block (Settings → Business Hours).
+  const closedCfg = useClosedDays()
 
   const STATUS_LABELS: Record<string, string> = {
     pending: t.aiRequestsPage.filterPending,
@@ -457,6 +460,8 @@ export default function AiRequestModal({
   }
 
   async function handle(action: 'approve' | 'reject' | 'complete') {
+    if (action === 'approve' && typeof editedPayload.serviceDate === 'string'
+      && !confirmClosedDays(closedLines([editedPayload.serviceDate], closedCfg, t, lang), t, 'date')) return
     setSaving(true)
     try {
       await onResolve(request.id, { action, adminNotes, customerMessage, notifyCustomer, editedPayload })
@@ -527,6 +532,7 @@ export default function AiRequestModal({
                   : "Adjust anything below before completing — what gets booked is exactly what's shown here."}
               </p>
               <EditableFields type={request.type} payload={editedPayload} onChange={updateField} />
+              {typeof editedPayload.serviceDate === 'string' && <ClosedDayNotice dates={[editedPayload.serviceDate]} cfg={closedCfg} />}
             </>
           ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">

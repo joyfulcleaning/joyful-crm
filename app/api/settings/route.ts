@@ -36,7 +36,11 @@ export async function POST(request: Request) {
     const body: Record<string, string> = await request.json()
     // Payment credentials only go through the admin-gated, write-only
     // /api/settings/payment-credentials endpoint — never through this one.
-    const entries = Object.entries(body).filter(([key]) => !key.startsWith('payments.'))
+    // Business hours and closed days decide what portal clients may book, so
+    // only an admin changes them.
+    const adminOnly = (key: string) => key.startsWith('hours.') || key.startsWith('closed.')
+    const entries = Object.entries(body).filter(([key]) =>
+      !key.startsWith('payments.') && (authUser.role === 'admin' || !adminOnly(key)))
     await Promise.all(
       entries.map(([key, value]) =>
         prisma.setting.upsert({

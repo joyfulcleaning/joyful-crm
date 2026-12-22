@@ -278,6 +278,7 @@ export default function RequestDetail({ r, today, editOptions }: { r: PortalRequ
         <ChangeModal
           r={r}
           today={today}
+          closedDays={editOptions.closedDays}
           initial={modal}
           busy={busy}
           close={() => setModal(null)}

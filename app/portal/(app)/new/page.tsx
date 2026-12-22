@@ -9,6 +9,8 @@ import { UNIT_ACCESS_OPTIONS } from '@/lib/portal/constants'
 import { addDaysYmd, todayYmd } from '@/lib/portal/dates'
 import { MAX_DAYS_AHEAD, MAX_UNITS_PER_SUBMISSION } from '@/lib/portal/requests'
 import NewRequestForm from '@/components/portal/NewRequestForm'
+import { closedDaysBetween } from '@/lib/closed-days'
+import { loadClosedDays } from '@/lib/closed-days-server'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Request a Unit Turn' }
@@ -31,6 +33,8 @@ export default async function NewRequestPage({ searchParams }: Props) {
   }
   const initial = sp.property && canAccessClient(user, sp.property) ? sp.property : primaryClientId(user)
   const today = todayYmd()
+  const maxDate = addDaysYmd(today, MAX_DAYS_AHEAD)
+  const closedDays = closedDaysBetween(today, maxDate, await loadClosedDays(), { portal: true })
   return (
     <NewRequestForm
       key={initial ?? 'none'}
@@ -42,7 +46,8 @@ export default async function NewRequestPage({ searchParams }: Props) {
       fixedSizes={FIXED_ROOM_SIZE}
       accessOptions={UNIT_ACCESS_OPTIONS}
       today={today}
-      maxDate={addDaysYmd(today, MAX_DAYS_AHEAD)}
+      maxDate={maxDate}
+      closedDays={closedDays}
       maxUnits={MAX_UNITS_PER_SUBMISSION}
       prefillDate={sp.date && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) && sp.date >= today ? sp.date : ''}
     />

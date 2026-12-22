@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { portalRoomSize } from '@/lib/service-types'
+import { portalClosedMessage, type ClosedDay } from '@/lib/closed-days'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 
@@ -34,6 +35,8 @@ export default function NewRequestForm(props: {
   accessOptions: string[]
   today: string
   maxDate: string
+  // Days Joyful doesn't work (Settings → Business Hours); refused here and on the server.
+  closedDays: ClosedDay[]
   maxUnits: number
   prefillDate: string
 }) {
@@ -80,6 +83,8 @@ export default function NewRequestForm(props: {
   const accessBad = !access || (access === 'Other' && !accessDetail.trim())
   const anyMissing = accessBad || rows.some(r => !r.unit.trim() || !r.roomSize || !r.serviceType || !r.requestedDate)
   const pastDate = rows.some(r => r.requestedDate && r.requestedDate < props.today)
+  const closedMap = useMemo(() => new Map(props.closedDays.map(c => [c.date, c.reason])), [props.closedDays])
+  const closedRows = rows.filter(r => r.requestedDate && closedMap.has(r.requestedDate))
 
   const dupes = useMemo(() => {
     const seen = new Map<string, string[]>()
@@ -127,7 +132,7 @@ export default function NewRequestForm(props: {
   async function submit() {
     setTried(true)
     setError(null)
-    if (anyMissing || pastDate) return
+    if (anyMissing || pastDate || closedRows.length > 0) return
     setSending(true)
     try {
       const res = await fetch('/api/portal/requests', {
@@ -243,7 +248,7 @@ export default function NewRequestForm(props: {
                   {props.serviceTypes.map(x => <option key={x}>{x}</option>)}
                 </select>
               </div>
-              <div className={'nf-f' + (bad(r, 'requestedDate') || (r.requestedDate && r.requestedDate < props.today) ? ' bad' : '')}>
+              <div className={'nf-f' + (bad(r, 'requestedDate') || (r.requestedDate && (r.requestedDate < props.today || closedMap.has(r.requestedDate))) ? ' bad' : '')}>
                 <label className="m-lbl">Requested date *</label>
                 <input type="date" min={props.today} max={props.maxDate} value={r.requestedDate} onChange={e => setRow(r.k, 'requestedDate', e.target.value)} aria-label={'Date ' + (i + 1)} />
               </div>
@@ -255,6 +260,12 @@ export default function NewRequestForm(props: {
           ))}
           {rows.length < props.maxUnits && (
             <button className="nf-add" onClick={() => setRows([...rows, newRow(rows[rows.length - 1].requestedDate)])}><Icon n="plus" />Add another unit</button>
+          )}
+          {closedRows.length > 0 && (
+            <div className="nf-warn nf-closed" role="alert">
+              <Icon n="alert" />
+              <span>{[...new Set(closedRows.map(r => r.requestedDate))].map(d => portalClosedMessage(d, closedMap.get(d) ?? '')).join(' ')}</span>
+            </div>
           )}
           {dupes.length > 0 && (
             <div className="nf-warn">

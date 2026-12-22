@@ -7,9 +7,10 @@ import ChangeModal from './ChangeModal'
 import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
 import type { PortalServiceView } from '@/lib/portal/services'
+import type { ClosedDay } from '@/lib/closed-days'
 
 // A service Joyful scheduled straight in the CRM.
-export default function ServiceDetail({ s, today }: { s: PortalServiceView; today: string }) {
+export default function ServiceDetail({ s, today, closedDays }: { s: PortalServiceView; today: string; closedDays: ClosedDay[] }) {
   const router = useRouter()
   const [modal, setModal] = useState<null | 'reschedule' | 'cancel'>(null)
   const [busy, setBusy] = useState(false)
@@ -97,7 +98,7 @@ export default function ServiceDetail({ s, today }: { s: PortalServiceView; toda
       </div>
 
       {modal && (
-        <ChangeModal r={s} today={today} initial={modal} busy={busy} close={() => setModal(null)} send={sendChange} />
+        <ChangeModal r={s} today={today} closedDays={closedDays} initial={modal} busy={busy} close={() => setModal(null)} send={sendChange} />
       )}
       {toast && <div className="toast" role="status"><Icon n="check" />{toast}</div>}
     </div>

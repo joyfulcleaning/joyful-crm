@@ -8,6 +8,7 @@ import { clientActor, crmBase, notifyJoyful, recordEvent } from './events'
 import { joyfulClientActionEmail } from './request-emails'
 import { acceptProposedDate, loadRequest, PortalActionError, summaryOf, type LoadedRequest } from './approval'
 import { canEditRequest, dateProblem, priceModeFor, requestEditSchema } from './requests'
+import { loadClosedDays } from '@/lib/closed-days-server'
 import { portalRoomSize } from '@/lib/service-types'
 
 // ─── What the client can do on a request ──────────────────────────────────────
@@ -125,7 +126,7 @@ export async function requestServiceChange(user: PortalPrincipal, serviceId: str
   if (kind === 'reschedule') {
     if (!isYmd(body.newDate)) throw new PortalActionError(400, 'Choose the new date.')
     newDate = body.newDate
-    const problem = dateProblem(newDate, today)
+    const problem = dateProblem(newDate, today, await loadClosedDays())
     if (problem) throw new PortalActionError(400, problem)
     if (newDate === serviceYmd) throw new PortalActionError(400, 'Choose a date different from the current one.')
   }
@@ -227,7 +228,7 @@ export async function editRequest(user: PortalPrincipal, id: string, body: Recor
   if (fields.length === 0) return { changed: 0 }
   // A date left as it was may already be past; only a new date is checked.
   if (fields.includes('requestedDate')) {
-    const problem = dateProblem(v.requestedDate)
+    const problem = dateProblem(v.requestedDate, undefined, await loadClosedDays())
     if (problem) throw new PortalActionError(400, problem)
   }
 

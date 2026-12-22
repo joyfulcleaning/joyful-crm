@@ -12,6 +12,8 @@ import ServiceInvoicePanel from '@/components/ServiceInvoicePanel'
 import { localDateStr } from '@/lib/local-date'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
 import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind } from '@/lib/service-types'
+import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
+import { useI18n } from '@/lib/i18n'
 
 
 
@@ -60,6 +62,9 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
   // Download/share of service photos is admin-only.
   const { data: session } = useSession()
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin'
+  // Days Joyful doesn't work: warn, never block (Settings → Business Hours).
+  const closedCfg = useClosedDays()
+  const { t, lang } = useI18n()
   const isDuplicate = service?._isDuplicate === true
   const isSeriesMember = !isDuplicate && !!(service?.parentServiceId || (service?._count?.duplicates ?? 0) > 0)
   const [editing, setEditing] = useState(false)
@@ -270,6 +275,10 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
 
   async function handleSave(applyToSeries: boolean) {
     setSeriesDialogOpen(false)
+    // A duplicate is a new service; an edit only asks when the date moved.
+    const originalDate = service?.serviceDate?.split('T')[0]
+    if ((isDuplicate || form.serviceDate !== originalDate)
+      && !confirmClosedDays(closedLines([form.serviceDate], closedCfg, t, lang), t, isDuplicate ? 'create' : 'date')) return
     setLoading(true)
     setError('')
     try {
@@ -459,12 +468,15 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
             <div>
               <label className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5">Date</label>
               {editing ? (
+                <>
                 <input
                   type="date"
                   value={form.serviceDate}
                   onChange={e => set('serviceDate', e.target.value)}
                   className="w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                 />
+                <ClosedDayNotice dates={[form.serviceDate]} cfg={closedCfg} />
+                </>
               ) : (
                 <div className="text-xs text-[var(--text)]">{fmtDate(data.serviceDate)}</div>
               )}

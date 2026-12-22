@@ -31,6 +31,11 @@ const today = todayYmd()
 const day = (n: number) => ymdToDate(addDaysYmd(today, n))
 const unique = () => Object.assign(new Error('unique'), { code: 'P2002' })
 
+const OPEN_EVERY_DAY = [
+  ...['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map(d => ({ key: `hours.${d}.open`, value: 'true' })),
+  { key: 'closed.holidays', value: '' },
+]
+
 function makeDb() {
   const t = {
     clients: new Map<string, Row>([
@@ -101,7 +106,11 @@ function makeDb() {
     publishedSchedule: {
       findMany: async ({ where }: any) => t.published.filter(d => !where?.date?.gt || d > where.date.gt).map(date => ({ date })),
     },
-    setting: { findUnique: async ({ where }: any) => (where.key === 'biz.email' ? { value: 'office@joyful.test' } : null) },
+    // Business Hours: every day open and no holidays, so relative dates never land on a closed day.
+    setting: {
+      findUnique: async ({ where }: any) => (where.key === 'biz.email' ? { value: 'office@joyful.test' } : null),
+      findMany: async () => OPEN_EVERY_DAY,
+    },
     $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(db),
   }
   return db
