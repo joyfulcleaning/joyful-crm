@@ -1458,6 +1458,7 @@ const en = {
     saved:        'Saved',
     saveError:    'Could not save. Try again.',
     readOnly:     'Only an admin can change business hours and closed days.',
+    hoursSaveHint: (btn: string) => `Hours are saved with “${btn}” at the top; closed days save on their own.`,
     // Warnings when the office books on a closed day.
     warnTitle:    'Joyful is closed on this day',
     warnLine:     (date: string, why: string) => `${date} — ${why}`,
@@ -3939,6 +3940,7 @@ const es: typeof en = {
     saved:        'Guardado',
     saveError:    'No se pudo guardar. Inténtalo de nuevo.',
     readOnly:     'Solo un admin puede cambiar el horario y los días cerrados.',
+    hoursSaveHint: (btn: string) => `El horario se guarda con “${btn}” arriba; los días cerrados se guardan solos.`,
     warnTitle:    'Joyful está cerrado este día',
     warnLine:     (date: string, why: string) => `${date} — ${why}`,
     confirmCreate: (lines: string) => `Joyful está cerrado el:\n\n${lines}\n\nLos clientes del portal no pueden reservar estos días. ¿Crear el servicio de todos modos?`,

@@ -5,7 +5,7 @@
 // the portal" switch save on their own (no need for "Save changes"); the
 // weekly hours next to it still go through the page's Save button.
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Trash2, Pencil, CheckCircle, RotateCcw } from 'lucide-react'
 import { useI18n } from '@/lib/i18n'
 import {
@@ -59,10 +59,12 @@ const inputCls = 'w-full px-3 py-2 bg-[#0d0f14] border border-[#2a2f3d] rounded-
 const labelCls = 'text-[10px] font-bold text-[#6b7280] uppercase tracking-wider block mb-1.5'
 const subCard  = 'rounded-xl border border-[#2a2f3d] p-4'
 
-export default function ClosedDaysCalendar({ cfg, set, isAdmin }: {
+export default function ClosedDaysCalendar({ cfg, set, isAdmin, belowCalendar }: {
   cfg: Record<string, string>
   set: (key: string, value: string) => void
   isAdmin: boolean
+  // Rendered under the calendar, in the same column (the weekly hours).
+  belowCalendar?: ReactNode
 }) {
   const { t, lang } = useI18n()
   const c = t.closedDays
@@ -405,7 +407,8 @@ export default function ClosedDaysCalendar({ cfg, set, isAdmin }: {
       <p className="text-[11px] text-[#6b7280] mb-4">{c.subtitle}</p>
       {!isAdmin && <p className="text-[11px] text-[#f59e0b] mb-3">{c.readOnly}</p>}
 
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(340px,1fr)_minmax(280px,360px)] gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] gap-5 items-start">
+        <div className="space-y-4 min-w-0">
         <div className={subCard}>
           {/* Toolbar */}
           <div className="flex items-center gap-2 flex-wrap mb-4">
@@ -451,6 +454,8 @@ export default function ClosedDaysCalendar({ cfg, set, isAdmin }: {
               ))}
             </div>
           )}
+        </div>
+        {belowCalendar}
         </div>
 
         {/* Side panel */}

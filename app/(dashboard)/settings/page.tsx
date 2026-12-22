@@ -537,39 +537,39 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Business Hours + closed days */}
+            {/* Closed days calendar, with Business Hours under it */}
             <div className={cardCls}>
-              <div className="grid grid-cols-1 xl:grid-cols-[auto_minmax(0,1fr)] gap-8">
-              <div>
-              <div className={sectionTitle}>{t.settings.business.businessHours}</div>
-              <div className="space-y-2.5">
-                {DAYS.map((day, i) => {
-                  const dk = DAYS_KEY[i]
-                  const open = bool(`hours.${dk}.open`)
-                  return (
-                    <div key={day} className="flex items-center gap-3">
-                      <Toggle k={`hours.${dk}.open`} />
-                      <div className={`w-24 text-xs font-medium shrink-0 ${open ? 'text-[#e8eaf0]' : 'text-[#4b5563]'}`}>{t.settings.business.days[i]}</div>
-                      {open ? (
-                        <div className="flex items-center gap-2">
-                          <input type="time" value={val(`hours.${dk}.from`, '08:00')} onChange={e => set(`hours.${dk}.from`, e.target.value)}
-                            className="px-2 py-1.5 bg-[#0d0f14] border border-[#2a2f3d] rounded-lg text-[11px] text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7]" />
-                          <span className="text-[#6b7280] text-xs">{t.settings.business.to}</span>
-                          <input type="time" value={val(`hours.${dk}.to`, '18:00')} onChange={e => set(`hours.${dk}.to`, e.target.value)}
-                            className="px-2 py-1.5 bg-[#0d0f14] border border-[#2a2f3d] rounded-lg text-[11px] text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7]" />
+              <ClosedDaysCalendar cfg={cfg} set={set} isAdmin={isAdmin} belowCalendar={
+                <div className="rounded-xl border border-[#2a2f3d] p-4">
+                  <div className="flex items-baseline justify-between gap-3 flex-wrap mb-3">
+                    <div className="text-xs font-bold text-[#e8eaf0]">{t.settings.business.businessHours}</div>
+                    <div className="text-[10px] text-[#6b7280]">{t.closedDays.hoursSaveHint(t.settings.saveChanges)}</div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-4 md:grid-flow-col gap-x-8 gap-y-2.5">
+                    {DAYS.map((day, i) => {
+                      const dk = DAYS_KEY[i]
+                      const open = bool(`hours.${dk}.open`)
+                      return (
+                        <div key={day} className="flex items-center gap-3 min-h-[30px]">
+                          <Toggle k={`hours.${dk}.open`} />
+                          <div className={`w-20 text-xs font-medium shrink-0 ${open ? 'text-[#e8eaf0]' : 'text-[#4b5563]'}`}>{t.settings.business.days[i]}</div>
+                          {open ? (
+                            <div className="flex items-center gap-2">
+                              <input type="time" value={val(`hours.${dk}.from`, '08:00')} onChange={e => set(`hours.${dk}.from`, e.target.value)}
+                                className="px-2 py-1.5 bg-[#0d0f14] border border-[#2a2f3d] rounded-lg text-[11px] text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7]" />
+                              <span className="text-[#6b7280] text-xs">{t.settings.business.to}</span>
+                              <input type="time" value={val(`hours.${dk}.to`, '18:00')} onChange={e => set(`hours.${dk}.to`, e.target.value)}
+                                className="px-2 py-1.5 bg-[#0d0f14] border border-[#2a2f3d] rounded-lg text-[11px] text-[#e8eaf0] focus:outline-none focus:border-[#4f8ef7]" />
+                            </div>
+                          ) : (
+                            <span className="text-xs text-[#4b5563] italic">{t.settings.business.closed}</span>
+                          )}
                         </div>
-                      ) : (
-                        <span className="text-xs text-[#4b5563] italic">{t.settings.business.closed}</span>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-              </div>
-              <div className="xl:border-l xl:border-[#2a2f3d] xl:pl-8 min-w-0">
-                <ClosedDaysCalendar cfg={cfg} set={set} isAdmin={isAdmin} />
-              </div>
-              </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              } />
             </div>
 
           </div>
