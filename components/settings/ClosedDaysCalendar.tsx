@@ -395,7 +395,7 @@ export default function ClosedDaysCalendar({ cfg, set, isAdmin, belowCalendar }:
   const weeklyOff = closed.weeklyClosed.map(dayName)
 
   return (
-    <div className="min-w-0">
+    <div className="@container min-w-0">
       <div className="flex items-start justify-between gap-3 mb-1">
         <div className="text-xs font-bold text-[#e8eaf0]">{c.title}</div>
         <div className="text-[11px] h-4">
@@ -407,7 +407,8 @@ export default function ClosedDaysCalendar({ cfg, set, isAdmin, belowCalendar }:
       <p className="text-[11px] text-[#6b7280] mb-4">{c.subtitle}</p>
       {!isAdmin && <p className="text-[11px] text-[#f59e0b] mb-3">{c.readOnly}</p>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] gap-5 items-start">
+      {/* Side by side only when the card is wide enough; otherwise the side panel goes under. */}
+      <div className="grid grid-cols-1 @[60rem]:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] gap-5 items-start">
         <div className="space-y-4 min-w-0">
         <div className={subCard}>
           {/* Toolbar */}

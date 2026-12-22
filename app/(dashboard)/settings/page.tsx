@@ -540,17 +540,17 @@ export default function SettingsPage() {
             {/* Closed days calendar, with Business Hours under it */}
             <div className={cardCls}>
               <ClosedDaysCalendar cfg={cfg} set={set} isAdmin={isAdmin} belowCalendar={
-                <div className="rounded-xl border border-[#2a2f3d] p-4">
+                <div className="@container rounded-xl border border-[#2a2f3d] p-4 min-w-0">
                   <div className="flex items-baseline justify-between gap-3 flex-wrap mb-3">
                     <div className="text-xs font-bold text-[#e8eaf0]">{t.settings.business.businessHours}</div>
                     <div className="text-[10px] text-[#6b7280]">{t.closedDays.hoursSaveHint(t.settings.saveChanges)}</div>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-rows-4 md:grid-flow-col gap-x-8 gap-y-2.5">
+                  <div className="grid grid-cols-1 @[52rem]:grid-cols-2 @[52rem]:grid-rows-4 @[52rem]:grid-flow-col gap-x-8 gap-y-2.5">
                     {DAYS.map((day, i) => {
                       const dk = DAYS_KEY[i]
                       const open = bool(`hours.${dk}.open`)
                       return (
-                        <div key={day} className="flex items-center gap-3 min-h-[30px]">
+                        <div key={day} className="flex items-center gap-x-3 gap-y-1.5 flex-wrap min-h-[30px] min-w-0">
                           <Toggle k={`hours.${dk}.open`} />
                           <div className={`w-20 text-xs font-medium shrink-0 ${open ? 'text-[#e8eaf0]' : 'text-[#4b5563]'}`}>{t.settings.business.days[i]}</div>
                           {open ? (
