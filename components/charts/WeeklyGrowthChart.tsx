@@ -18,8 +18,9 @@ const CUR_YEAR = new Date().getFullYear()
 const YEARS    = Array.from({ length: CUR_YEAR - 2025 }, (_, i) => 2026 + i)
 
 function weekOriginFor(y: number): Date {
+  // Weeks run Monday to Sunday, like /api/dashboard/weekly.
   const jan1 = new Date(`${y}-01-01T00:00:00Z`)
-  return new Date(jan1.getTime() - jan1.getUTCDay() * 86400000)
+  return new Date(jan1.getTime() - ((jan1.getUTCDay() + 6) % 7) * 86400000)
 }
 
 function weekRange(origin: Date, idx: number, locale: string = 'en-US'): string {

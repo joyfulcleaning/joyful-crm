@@ -16,10 +16,10 @@ export async function GET(req: Request) {
     ? new Date(`${year}-12-31T23:59:59Z`)
     : new Date()
 
-  // Align to the Sunday on or before Jan 1 so weeks match the calendar (Sun–Sat)
+  // Align to the Monday on or before Jan 1 so weeks match the calendar (Mon–Sun)
   const msPerDay  = 24 * 60 * 60 * 1000
   const msPerWeek = 7 * msPerDay
-  const jan1Day   = jan1.getUTCDay() // 0=Sun … 6=Sat
+  const jan1Day   = (jan1.getUTCDay() + 6) % 7 // 0=Mon … 6=Sun
   const weekOrigin = new Date(jan1.getTime() - jan1Day * msPerDay)
 
   // Query from weekOrigin so services in the first partial week are included
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
     }),
   ])
 
-  const WEEKS = 53 // up to 53 Sun–Sat weeks can fit in a year
+  const WEEKS = 53 // up to 53 Mon–Sun weeks can fit in a year
   const weekRevenue = new Array(WEEKS).fill(0)
   const weekExpense = new Array(WEEKS).fill(0)
   const weekCount   = new Array(WEEKS).fill(0)

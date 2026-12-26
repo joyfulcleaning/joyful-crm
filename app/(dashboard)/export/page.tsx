@@ -15,7 +15,7 @@ const TODAY = new Date()
 
 function startOf(d: Date, unit: 'week' | 'month' | 'year'): Date {
   const r = new Date(d)
-  if (unit === 'week')  { r.setDate(d.getDate() - d.getDay()); r.setHours(0,0,0,0) }
+  if (unit === 'week')  { r.setDate(d.getDate() - (d.getDay() + 6) % 7); r.setHours(0,0,0,0) } // Monday
   if (unit === 'month') { r.setDate(1); r.setHours(0,0,0,0) }
   if (unit === 'year')  { r.setMonth(0,1); r.setHours(0,0,0,0) }
   return r
