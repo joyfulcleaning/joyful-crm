@@ -5,6 +5,7 @@ import { getAuthUser } from '@/lib/mobile-auth'
 import { deepCleanKind } from '@/lib/service-types'
 import { ABSENCE_TYPES, DEFAULT_PATTERN, absenceHours, workPatternOf } from '@/lib/staff-absence'
 import { overlappingPayroll, dayAlreadyPaid, type PaidRecord } from '@/lib/payroll-overlap'
+import { businessToday } from '@/lib/business-date'
 
 export async function GET(request: Request) {
   try {
@@ -83,13 +84,33 @@ async function earnings(user: any, fromDate: Date, toDate: Date, paid: PaidRecor
           },
           include: {
             service: {
-              select: { serviceDate: true, roomSize: true, type: true },
+              select: {
+                id: true, serviceNumber: true, serviceDate: true, serviceTime: true, status: true,
+                roomSize: true, type: true, address: true, client: { select: { name: true } },
+              },
             },
           },
+          orderBy: { service: { serviceDate: 'asc' } },
         })
         // Days inside a period already paid were settled with that payroll.
-        const assignments = all.filter(a =>
+        const open = all.filter(a =>
           !a.service.serviceDate || !dayAlreadyPaid(new Date(a.service.serviceDate).toISOString().slice(0, 10), paid))
+        // Only completed work up to today is paid. The rest (not completed yet,
+        // or still ahead, like the weekend when paying on a Friday) is listed
+        // as pending so the admin sees it before paying.
+        const today = businessToday().toISOString().slice(0, 10)
+        const isPayable = (a: typeof open[number]) =>
+          a.service.status === 'completed' && new Date(a.service.serviceDate).toISOString().slice(0, 10) <= today
+        const assignments = open.filter(isPayable)
+        const pendingServices = open.filter(a => !isPayable(a)).map(a => ({
+          serviceId:     a.service.id,
+          serviceNumber: a.service.serviceNumber,
+          date:          new Date(a.service.serviceDate).toISOString().slice(0, 10),
+          time:          a.service.serviceTime,
+          status:        a.service.status,
+          client:        a.service.client?.name ?? '',
+          address:       a.service.address ?? '',
+        }))
 
         if (freq === 'daily') {
           // Unique calendar dates (YYYY-MM-DD) where they had at least 1 service
@@ -108,6 +129,7 @@ async function earnings(user: any, fromDate: Date, toDate: Date, paid: PaidRecor
             workedDaysCount: workedDays.length,
             count1BR: 0, count2BR: 0, count3BR: 0, countExtra: 0,
             baseAmount,
+            pendingServices,
           }
         }
 
@@ -135,6 +157,7 @@ async function earnings(user: any, fromDate: Date, toDate: Date, paid: PaidRecor
           workedDays: [], workedDaysCount: 0,
           count1BR, count2BR, count3BR, countExtra,
           baseAmount: parseFloat(baseAmount.toFixed(2)),
+          pendingServices,
         }
       }
 
@@ -145,6 +168,7 @@ async function earnings(user: any, fromDate: Date, toDate: Date, paid: PaidRecor
         workedDays: [], workedDaysCount: 0,
         count1BR: 0, count2BR: 0, count3BR: 0, countExtra: 0,
         baseAmount: rate,
+        pendingServices: [],
       }
 }
 

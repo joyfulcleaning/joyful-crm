@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { tipFund, PAYROLL_CATEGORY, TIPS_PAID_CATEGORY } from '@/lib/payroll-tips'
 import { overlappingPayroll } from '@/lib/payroll-overlap'
+import { businessToday } from '@/lib/business-date'
 
 // Standard working days per period — used to compute daily rate for proration
 const STD_DAYS: Record<string, number> = {
@@ -53,6 +54,14 @@ export async function POST(request: Request) {
     // screen, another admin paying at the same time, an older app).
     if (!/^\d{4}-\d{2}-\d{2}$/.test(body.periodFrom ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(body.periodTo ?? '')) {
       return NextResponse.json({ error: 'periodFrom and periodTo must be YYYY-MM-DD' }, { status: 400 })
+    }
+    // Paid by the day or by the service, only completed work up to today
+    // counts (see /api/payroll/calculate), so the period recorded ends today
+    // at the latest. Days still ahead, like the weekend when paying on a
+    // Friday, stay open for the next payroll instead of counting as paid.
+    if (staff.scheduleType === 'daily' || staff.scheduleType === 'per_service') {
+      const today = businessToday().toISOString().slice(0, 10)
+      if (body.periodTo > today) body.periodTo = body.periodFrom > today ? body.periodFrom : today
     }
     const known  = new Set<string>(Array.isArray(body.knownPaidIds) ? body.knownPaidIds : [])
     const unseen = (await overlappingPayroll([staff.id], body.periodFrom, body.periodTo)).filter(r => !known.has(r.id))

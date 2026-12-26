@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react'
 import {
   Plus, CheckCircle2, DollarSign,
   CalendarDays, Loader2, Search, ChevronDown, ChevronUp,
-  Eye, Pencil, Trash2, X, Check, Users, Mail, FileText,
+  Eye, Pencil, Trash2, X, Check, Users, Mail, FileText, AlertTriangle,
 } from 'lucide-react'
 import NewStaffWizard from '@/components/staff/NewStaffWizard'
 import StaffDirectory from '@/components/staff/StaffDirectory'
@@ -24,6 +24,14 @@ import ErrorBanner from '@/components/ErrorBanner'
 import { fetchJsonOrThrow } from '@/lib/fetchJson'
 import { localDateStr } from '@/lib/local-date'
 import { useI18n } from '@/lib/i18n'
+
+// Monday to Sunday of this week (0), last week (-1) and so on, as YYYY-MM-DD.
+function payWeek(offset: number) {
+  const d = new Date(); const day = d.getDay()
+  const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1) + offset * 7)
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6)
+  return { from: localDateStr(mon), to: localDateStr(sun) }
+}
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const PAY_METHODS = [
@@ -78,6 +86,9 @@ interface CalcRow {
   paidRecords?:    { id: string; payrollNumber: number; periodFrom: string; periodTo: string; payDate: string | null; netPay: number }[]
   // Nothing left to pay for this person in the period.
   alreadyPaid?:    boolean
+  // Paid by the day or by the service: their services in the period that are
+  // not completed, or still ahead. Left out of the counts above.
+  pendingServices?: { serviceId: string; serviceNumber: number; date: string; time: string; status: string; client: string; address: string }[]
 }
 
 // Who the tip split ticks by default: staff who actually worked the period.
@@ -163,12 +174,9 @@ export default function StaffPage() {
 
   // Date range
   const today = localDateStr()
-  const [fromDate, setFromDate] = useState(() => {
-    const d = new Date(); const day = d.getDay()
-    const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1))
-    return localDateStr(mon)
-  })
-  const [toDate, setToDate] = useState(today)
+  // Pay weeks run Monday to Sunday.
+  const [fromDate, setFromDate] = useState(() => payWeek(0).from)
+  const [toDate, setToDate] = useState(() => payWeek(0).to)
 
   // Calculation state
   const [calcRows, setCalcRows]       = useState<CalcRow[]>([])
@@ -370,7 +378,8 @@ export default function StaffPage() {
       userId:        row.userId,
       periodFrom:    fromDate,
       periodTo:      toDate,
-      payDate:       toDate,
+      // The day it is paid, never later: a week paid on Friday still ends on Sunday.
+      payDate:       toDate < today ? toDate : today,
       paymentMethod: edit.method,
       notes:         edit.notes?.trim() || '',
       tipAmount:     tipOf(row),
@@ -833,16 +842,10 @@ export default function StaffPage() {
               <div className="flex gap-1.5 flex-wrap">
                 {[
                   { label: t.staffPage.thisWeek, fn: () => {
-                    const d = new Date(); const day = d.getDay()
-                    const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1))
-                    const fri = new Date(mon); fri.setDate(mon.getDate() + 4)
-                    setFromDate(localDateStr(mon)); setToDate(localDateStr(fri))
+                    const w = payWeek(0); setFromDate(w.from); setToDate(w.to)
                   }},
                   { label: t.staffPage.lastWeek, fn: () => {
-                    const d = new Date(); const day = d.getDay()
-                    const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1) - 7)
-                    const fri = new Date(mon); fri.setDate(mon.getDate() + 4)
-                    setFromDate(localDateStr(mon)); setToDate(localDateStr(fri))
+                    const w = payWeek(-1); setFromDate(w.from); setToDate(w.to)
                   }},
                   { label: t.staffPage.thisMonth, fn: () => {
                     const d = new Date()
@@ -950,6 +953,11 @@ export default function StaffPage() {
                               {row.jobTitle || t.staffPage.ownerBadge}
                             </span>
                           )}
+                          {(row.pendingServices?.length ?? 0) > 0 && !row.alreadyPaid && (
+                            <span className="inline-flex items-center gap-1 mt-0.5 ml-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-[rgba(245,158,11,0.15)] text-[#f59e0b]">
+                              <AlertTriangle size={9} />{t.staffPage.pendingSvcBadge(row.pendingServices!.length)}
+                            </span>
+                          )}
                         </div>
                         <div className="text-right flex-shrink-0">
                           <div className={`text-sm font-bold ${isPaid ? 'text-[#6b7280]' : 'text-[#e8eaf0]'}`}>
@@ -981,6 +989,24 @@ export default function StaffPage() {
                                 <div key={p.id}>{t.staffPage.alreadyPaidRecord(p.payrollNumber, fmt(p.periodFrom), fmt(p.periodTo), p.netPay.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))}</div>
                               ))}
                               {!row.alreadyPaid && <div className="text-[#6b7280]">{t.staffPage.onlyPendingShown}</div>}
+                            </div>
+                          )}
+
+                          {/* Services not completed yet: not in this pay */}
+                          {(row.pendingServices?.length ?? 0) > 0 && (
+                            <div className="rounded-lg border border-[rgba(245,158,11,0.35)] bg-[rgba(245,158,11,0.08)] px-3 py-2 space-y-1">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#f59e0b]">
+                                <AlertTriangle size={12} />{t.staffPage.pendingSvcTitle(row.pendingServices!.length)}
+                              </div>
+                              {row.pendingServices!.map(s => (
+                                <div key={s.serviceId} className="text-[10px] text-[#e8eaf0]">
+                                  {fmt(s.date)} · {s.time} · #{s.serviceNumber} {s.client}{s.address ? ` · ${s.address}` : ''}
+                                  <span className="ml-1.5 text-[#f59e0b]">
+                                    {t.staffPage.pendingSvcStatus[s.date > today ? 'upcoming' : s.status] ?? s.status}
+                                  </span>
+                                </div>
+                              ))}
+                              <div className="text-[10px] text-[#6b7280]">{t.staffPage.pendingSvcNote}</div>
                             </div>
                           )}
 
