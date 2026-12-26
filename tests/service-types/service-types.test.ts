@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_SERVICE_TYPE, PORTAL_SERVICE_TYPES, POST_CONSTRUCTION, RETIRED_SERVICE_TYPES, SERVICE_TYPES,
-  deepCleanKind, isFeeType, postConstructionPhase, postConstructionType, reportingType, serviceCategory,
+  DEFAULT_SERVICE_TYPE, PORTAL_SERVICE_TYPES, POST_CONSTRUCTION, RENOVATION, RETIRED_SERVICE_TYPES, SERVICE_TYPES,
+  deepCleanKind, isFeeType, phasedType, reportingType, serviceCategory, splitPhase,
 } from '@/lib/service-types'
 import { calcPrices, isAutoPriced } from '@/lib/pricing'
 
@@ -37,12 +37,16 @@ describe('retired names keep working', () => {
   })
 })
 
-describe('post-construction phase', () => {
-  it('round-trips the phase through the stored name', () => {
-    expect(postConstructionType('Final')).toBe(`${POST_CONSTRUCTION} – Final`)
-    expect(postConstructionPhase(postConstructionType('Touch-Up'))).toBe('Touch-Up')
-    expect(postConstructionPhase(POST_CONSTRUCTION)).toBe('')
-    expect(postConstructionPhase('Touch-Up Cleaning')).toBeNull()
+describe('post-construction and renovation phases', () => {
+  it('are two separate menu entries', () => {
+    expect(SERVICE_TYPES).toContain('Post-Construction Cleaning')
+    expect(SERVICE_TYPES).toContain('Renovation Cleaning')
+  })
+  it('round-trip the phase through the stored name', () => {
+    expect(phasedType(POST_CONSTRUCTION, 'Final')).toBe('Post-Construction Cleaning – Final')
+    expect(splitPhase(phasedType(RENOVATION, 'Touch-Up'))).toEqual({ base: RENOVATION, phase: 'Touch-Up' })
+    expect(splitPhase(RENOVATION)).toEqual({ base: RENOVATION, phase: '' })
+    expect(splitPhase('Touch-Up Cleaning')).toBeNull()
   })
 })
 
@@ -65,6 +69,8 @@ describe('fees and categories', () => {
     expect(reportingType('Standard Clean', true)).toBe('Standard Clean')
     expect(reportingType('Deep Clean', true)).toBe('Professional Deep Cleaning')
     expect(reportingType('Same day cancellation fee')).toBe('Same Day Cancellation Fee')
-    expect(reportingType(postConstructionType('Rough'))).toBe(POST_CONSTRUCTION)
+    expect(reportingType(phasedType(POST_CONSTRUCTION, 'Rough'))).toBe(POST_CONSTRUCTION)
+    expect(reportingType(phasedType(RENOVATION, 'Final'))).toBe(RENOVATION)
+    expect(reportingType('Construction Clean')).toBe(POST_CONSTRUCTION)
   })
 })

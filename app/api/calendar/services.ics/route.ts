@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 import { timingSafeEqual } from 'crypto'
 import { prisma } from '@/lib/prisma'
-import { POST_CONSTRUCTION, POST_CONSTRUCTION_PHASES, postConstructionType } from '@/lib/service-types'
+import { PHASES, POST_CONSTRUCTION, RENOVATION, phasedType } from '@/lib/service-types'
 
 function isValidToken(token: string | null): boolean {
   const expected = process.env.CALENDAR_FEED_TOKEN
@@ -40,7 +40,11 @@ const TYPE_ABBR: Record<string, string> = {
   'Painting Services':               'PT',
   'Same Day Cancellation Fee':       'CF',
   [POST_CONSTRUCTION]:               'PC',
-  ...Object.fromEntries(POST_CONSTRUCTION_PHASES.map(p => [postConstructionType(p), `PC-${p.charAt(0)}`])),
+  [RENOVATION]:                      'RN',
+  ...Object.fromEntries(PHASES.flatMap(p => [
+    [phasedType(POST_CONSTRUCTION, p), `PC-${p.charAt(0)}`],
+    [phasedType(RENOVATION, p), `RN-${p.charAt(0)}`],
+  ])),
 }
 
 const STATUS_LABEL: Record<string, string> = {

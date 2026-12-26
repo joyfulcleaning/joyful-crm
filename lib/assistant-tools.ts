@@ -4,7 +4,7 @@ import * as loans from './assistant-loans'
 import { PERIOD_VALUES, type ToolResult, fail } from './assistant-common'
 import { SCOPE_WRITE } from './oauth'
 import type { AuthUser } from './mobile-auth'
-import { POST_CONSTRUCTION, SERVICE_TYPES } from './service-types'
+import { SERVICE_TYPES } from './service-types'
 
 /**
  * The tool catalog advertised over MCP at /api/assistant/mcp.
@@ -298,7 +298,7 @@ const TOOLS: ToolDef[] = [
         clientId: { type: 'string', description: 'From search_clients.' },
         serviceDate: { type: 'string', description: 'YYYY-MM-DD, Monday to Friday.' },
         serviceTime: { type: 'string', description: 'One of 08:00 through 17:00, on the hour.' },
-        type: { type: 'string', description: 'One of: ' + SERVICE_TYPES.join(', ') + '. Post-construction takes its phase: "' + POST_CONSTRUCTION + ' – Rough" (or – Final, – Touch-Up).' },
+        type: { type: 'string', description: 'One of: ' + SERVICE_TYPES.join(', ') + '. Post-Construction Cleaning and Renovation Cleaning take their phase: "Renovation Cleaning – Rough" (or – Final, – Touch-Up).' },
         address: { type: 'string', description: "Defaults to the client's address." },
         unit: { type: 'string', description: 'Apartment or unit number.' },
         roomSize: { type: 'string', description: 'e.g. "1 bedroom", "3 bedroom" — drives automatic pricing.' },

@@ -24,31 +24,38 @@ export const PORTAL_SERVICE_TYPES: string[] = [
 // rows: the invoice PDF reads Service.type live, so a rename would rewrite
 // invoices already sent. They keep their price, colour and calendar code.
 
-// Post-construction work is one menu entry with a phase. The phase is part of
-// the stored name ("Post-Construction & Renovation Cleaning – Final") so the
-// calendar, the invoice and the mobile app show it with no extra column.
-export const POST_CONSTRUCTION = 'Post-Construction & Renovation Cleaning'
-export const POST_CONSTRUCTION_PHASES = ['Rough', 'Final', 'Touch-Up']
+// Post-construction and renovation work are two menu entries, each with a
+// phase. The phase is part of the stored name ("Renovation Cleaning – Final")
+// so the calendar, the invoice and the mobile app show it with no extra column.
+export const POST_CONSTRUCTION = 'Post-Construction Cleaning'
+export const RENOVATION = 'Renovation Cleaning'
+export const PHASED_TYPES = [POST_CONSTRUCTION, RENOVATION]
+export const PHASES = ['Rough', 'Final', 'Touch-Up']
 const PHASE_SEP = ' – '
 
-export function postConstructionType(phase: string): string {
-  return phase ? `${POST_CONSTRUCTION}${PHASE_SEP}${phase}` : POST_CONSTRUCTION
+export function phasedType(base: string, phase: string): string {
+  return phase ? `${base}${PHASE_SEP}${phase}` : base
 }
 
-// The phase of a post-construction type: '' when none was picked yet, null
-// when the type isn't post-construction at all.
-export function postConstructionPhase(type?: string | null): string | null {
+// Every phased name, for lists that show one entry per phase.
+export const PHASED_TYPE_NAMES = PHASED_TYPES.flatMap(b => PHASES.map(p => phasedType(b, p)))
+
+// The base and phase of a phased type (phase '' when none was picked yet), or
+// null when the type has no phases.
+export function splitPhase(type?: string | null): { base: string; phase: string } | null {
   if (!type) return null
-  if (type === POST_CONSTRUCTION) return ''
-  const prefix = POST_CONSTRUCTION + PHASE_SEP
-  return type.startsWith(prefix) ? type.slice(prefix.length) : null
+  for (const base of PHASED_TYPES) {
+    if (type === base) return { base, phase: '' }
+    if (type.startsWith(base + PHASE_SEP)) return { base, phase: type.slice(base.length + PHASE_SEP.length) }
+  }
+  return null
 }
 
 export const SERVICE_TYPE_GROUPS: { label: string; types: string[] }[] = [
   { label: 'Unit Turns',  types: PORTAL_SERVICE_TYPES },
   { label: 'Recurring',   types: ['Weekly Cleaning', 'Biweekly Cleaning', 'Monthly Cleaning'] },
   { label: 'Residential', types: ['Professional Deep Cleaning', 'Move In/Move Out Cleaning'] },
-  { label: 'Construction', types: [POST_CONSTRUCTION] },
+  { label: 'Construction', types: PHASED_TYPES },
   { label: 'Commercial',  types: ['Commercial Janitorial Cleaning', 'Office Cleaning', 'Common Areas & Amenity Cleaning'] },
   { label: 'Painting',    types: ['Painting Services'] },
   { label: 'Fees',        types: ['Same Day Cancellation Fee', 'Inspection Fee'] },
@@ -106,7 +113,9 @@ export const FEE_TYPE_NAMES = [...FEE_TYPES, 'Same day cancellation fee']
 // history isn't split in two. 'Standard Clean' / 'Deep Clean' at a private
 // customer were house cleans, not unit turns.
 export function reportingType(type: string, privateCustomer = false): string {
-  if (postConstructionPhase(type) !== null || type === 'Construction Clean') return POST_CONSTRUCTION
+  const phased = splitPhase(type)
+  if (phased) return phased.base
+  if (type === 'Construction Clean') return POST_CONSTRUCTION
   if (isFeeType(type)) return /cancel/i.test(type) ? 'Same Day Cancellation Fee' : 'Inspection Fee'
   if (serviceCategory(type) === 'painting') return 'Painting Services'
   switch (type) {
