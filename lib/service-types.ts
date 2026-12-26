@@ -18,13 +18,64 @@ export const PORTAL_SERVICE_TYPES: string[] = [
   'Model Unit Cleaning',
 ]
 
-// The older type each portal type is priced like, for the Management price
-// tables and the deep-clean pay. Types left out here are priced by hand.
+// ─── The menu (Julio, 2026-12-26) ────────────────────────────────────────────
+// What staff pick for a new service or an estimate line, in groups. Names
+// that left the menu (RETIRED_SERVICE_TYPES) are never renamed on existing
+// rows: the invoice PDF reads Service.type live, so a rename would rewrite
+// invoices already sent. They keep their price, colour and calendar code.
+
+// Post-construction work is one menu entry with a phase. The phase is part of
+// the stored name ("Post-Construction & Renovation Cleaning – Final") so the
+// calendar, the invoice and the mobile app show it with no extra column.
+export const POST_CONSTRUCTION = 'Post-Construction & Renovation Cleaning'
+export const POST_CONSTRUCTION_PHASES = ['Rough', 'Final', 'Touch-Up']
+const PHASE_SEP = ' – '
+
+export function postConstructionType(phase: string): string {
+  return phase ? `${POST_CONSTRUCTION}${PHASE_SEP}${phase}` : POST_CONSTRUCTION
+}
+
+// The phase of a post-construction type: '' when none was picked yet, null
+// when the type isn't post-construction at all.
+export function postConstructionPhase(type?: string | null): string | null {
+  if (!type) return null
+  if (type === POST_CONSTRUCTION) return ''
+  const prefix = POST_CONSTRUCTION + PHASE_SEP
+  return type.startsWith(prefix) ? type.slice(prefix.length) : null
+}
+
+export const SERVICE_TYPE_GROUPS: { label: string; types: string[] }[] = [
+  { label: 'Unit Turns',  types: PORTAL_SERVICE_TYPES },
+  { label: 'Recurring',   types: ['Weekly Cleaning', 'Biweekly Cleaning', 'Monthly Cleaning'] },
+  { label: 'Residential', types: ['Professional Deep Cleaning', 'Move In/Move Out Cleaning'] },
+  { label: 'Construction', types: [POST_CONSTRUCTION] },
+  { label: 'Commercial',  types: ['Commercial Janitorial Cleaning', 'Office Cleaning', 'Common Areas & Amenity Cleaning'] },
+  { label: 'Painting',    types: ['Painting Services'] },
+  { label: 'Fees',        types: ['Same Day Cancellation Fee', 'Inspection Fee'] },
+]
+
+export const SERVICE_TYPES: string[] = SERVICE_TYPE_GROUPS.flatMap(g => g.types)
+
+export const DEFAULT_SERVICE_TYPE = 'Standard Unit Turn'
+
+// Off the menu since 2026-12-26 but still on existing services.
+export const RETIRED_SERVICE_TYPES = [
+  'Standard Clean', 'Deep Clean', 'Heavy Deep Clean', 'Office Clean', 'Move In/Out',
+  'Touch Up', 'Construction Clean', 'Airbnb Clean', 'Window Cleaning', 'Carpet Cleaning',
+  'Painting', 'Cancellation Fee',
+]
+
+// The older type a newer one is priced like, for the Management price tables
+// and the deep-clean fee and crew pay. Types left out here are priced by hand.
 const PRICED_LIKE: Record<string, string> = {
   'Standard Unit Turn': 'Standard Clean',
   'Deep Clean Unit Turn': 'Deep Clean',
   'Heavy Deep Clean Unit Turn': 'Heavy Deep Clean',
   'Office/Amenities': 'Office Clean',
+  'Office Cleaning': 'Office Clean',
+  'Common Areas & Amenity Cleaning': 'Office Clean',
+  // Private-home deep cleans used 'Deep Clean': same fee and crew extra pay.
+  'Professional Deep Cleaning': 'Deep Clean',
 }
 
 export function pricedLike(type: string): string {
@@ -37,25 +88,37 @@ export function deepCleanKind(type?: string | null): 'deep' | 'heavy' | null {
   return t === 'Deep Clean' ? 'deep' : t === 'Heavy Deep Clean' ? 'heavy' : null
 }
 
-export const SERVICE_TYPES = [
-  'Standard Clean',
-  'Deep Clean',
-  'Heavy Deep Clean',
-  'Office Clean',
-  'Move In/Out',
-  'Touch Up',
-  'Construction Clean',
-  'Airbnb Clean',
-  'Window Cleaning',
-  'Carpet Cleaning',
-  'Painting',
-  'Cancellation Fee',
-  'Inspection Fee',
-  'Monthly Cleaning',
-  'Biweekly Cleaning',
-  'Weekly Cleaning',
-  ...PORTAL_SERVICE_TYPES,
-]
+// ─── Fees: billing lines, not visits ──────────────────────────────────────────
+// They never show as visits (portal, reminders, client activity). Matched in
+// any letter case — staff once typed "Same day cancellation fee" by hand.
+const FEE_TYPES = ['Same Day Cancellation Fee', 'Cancellation Fee', 'Inspection Fee']
+const FEE_TYPES_LC = new Set(FEE_TYPES.map(t => t.toLowerCase()))
+
+export function isFeeType(type?: string | null): boolean {
+  return FEE_TYPES_LC.has((type ?? '').trim().toLowerCase())
+}
+
+// For database filters, which compare exactly: every spelling in use.
+export const FEE_TYPE_NAMES = [...FEE_TYPES, 'Same day cancellation fee']
+
+// ─── Reporting: one name per kind of work ─────────────────────────────────────
+// Analytics groups a retired name with the one that replaced it, so the
+// history isn't split in two. 'Standard Clean' / 'Deep Clean' at a private
+// customer were house cleans, not unit turns.
+export function reportingType(type: string, privateCustomer = false): string {
+  if (postConstructionPhase(type) !== null || type === 'Construction Clean') return POST_CONSTRUCTION
+  if (isFeeType(type)) return /cancel/i.test(type) ? 'Same Day Cancellation Fee' : 'Inspection Fee'
+  if (serviceCategory(type) === 'painting') return 'Painting Services'
+  switch (type) {
+    case 'Standard Clean':   return privateCustomer ? 'Standard Clean' : 'Standard Unit Turn'
+    case 'Deep Clean':       return privateCustomer ? 'Professional Deep Cleaning' : 'Deep Clean Unit Turn'
+    case 'Heavy Deep Clean': return 'Heavy Deep Clean Unit Turn'
+    case 'Office Clean':     return 'Office Cleaning'
+    case 'Touch Up':         return 'Touch-Up Cleaning'
+    case 'Move In/Out':      return 'Move In/Move Out Cleaning'
+    default:                 return type
+  }
+}
 
 // Bedroom size options for a service (Service.roomSize). Shared by the staff
 // service modals and the Client Portal request form; `calcPrices()` keys its
@@ -92,15 +155,15 @@ export function portalSizeShort(roomSize: string | null | undefined): string | n
 
 export type ServiceCategory = 'cleaning' | 'painting'
 
-const PAINTING_TYPES = new Set(['Painting'])
 
 export const CATEGORY_COLOR: Record<ServiceCategory, string> = {
   cleaning: '#4f8ef7',
   painting: '#f97316',
 }
 
+// 'Painting', 'Painting Services', 'Drywall repair & Painting'…
 export function serviceCategory(type?: string | null): ServiceCategory {
-  return type && PAINTING_TYPES.has(type) ? 'painting' : 'cleaning'
+  return type && /painting/i.test(type) ? 'painting' : 'cleaning'
 }
 
 export function categoryColor(type?: string | null): string {

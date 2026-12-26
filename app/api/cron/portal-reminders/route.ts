@@ -8,6 +8,7 @@ import { sendLoggedEmail } from '@/lib/portal/events'
 import { reminderEmail } from '@/lib/portal/request-emails'
 import { serviceWhen } from '@/lib/portal/notifications'
 import { loadTimeGate } from '@/lib/portal/time-visibility'
+import { FEE_TYPE_NAMES } from '@/lib/service-types'
 
 /**
  * Day-before reminder to the Client Portal users of a property, for every
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
       where: {
         serviceDate: ymdToDate(target),
         status: { notIn: ['cancelled', 'completed'] },
-        type: { notIn: ['Cancellation Fee', 'Inspection Fee'] },
+        type: { notIn: FEE_TYPE_NAMES },
         client: { portalReminders: true },
       },
       select: {

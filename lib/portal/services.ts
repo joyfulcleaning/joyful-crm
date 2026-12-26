@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
-import { portalRoomSize } from '@/lib/service-types'
+import { FEE_TYPE_NAMES, isFeeType, portalRoomSize } from '@/lib/service-types'
 import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
 import { addDaysYmd, dateToYmd, formatTime, todayYmd, ymdToDate } from './dates'
@@ -12,10 +12,9 @@ import { loadTimeGate, type TimeGate } from './time-visibility'
 // Includes services Joyful scheduled straight in the CRM (Julio, 2026-12-07),
 // from 90 days back plus everything ahead. Never exposes price, crew, internal
 // notes, staff notes or the lockbox code. Fee-only lines (Cancellation Fee,
-// Inspection Fee) are billing items, not visits, so they stay out.
+// Inspection Fee…) are billing items, not visits, so they stay out.
 
 export const SERVICE_HISTORY_DAYS = 90
-const NOT_VISITS = ['Cancellation Fee', 'Inspection Fee']
 // Photos clients may see (no videos).
 export const CLIENT_PHOTO_TYPES = ['before', 'after']
 
@@ -127,7 +126,7 @@ export async function listPortalServices(user: PortalPrincipal, opts: { from?: s
   const rows = await prisma.service.findMany({
     where: {
       clientId: { in: ids },
-      type: { notIn: NOT_VISITS },
+      type: { notIn: FEE_TYPE_NAMES },
       serviceDate: { gte: ymdToDate(from), ...(opts.to ? { lte: ymdToDate(opts.to) } : {}) },
     },
     select: SERVICE_SELECT,
@@ -141,7 +140,7 @@ export async function listPortalServices(user: PortalPrincipal, opts: { from?: s
 // One service — only on one of the user's properties.
 export async function getPortalService(user: PortalPrincipal, id: string): Promise<{ status: 404 } | { status: 403 } | { status: 200; service: PortalServiceView }> {
   const row = await prisma.service.findUnique({ where: { id }, select: SERVICE_SELECT })
-  if (!row || NOT_VISITS.includes(row.type)) return { status: 404 }
+  if (!row || isFeeType(row.type)) return { status: 404 }
   if (!canAccessClient(user, row.clientId)) return { status: 403 }
   const today = todayYmd()
   return { status: 200, service: toView(row, today, await loadTimeGate(today)) }

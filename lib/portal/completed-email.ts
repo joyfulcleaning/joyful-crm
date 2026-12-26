@@ -6,8 +6,8 @@ import { prisma } from '@/lib/prisma'
 import { dateToYmd } from './dates'
 import { sendLoggedEmail } from './events'
 import { completedEmail } from './request-emails'
+import { isFeeType } from '@/lib/service-types'
 
-const NOT_VISITS = ['Cancellation Fee', 'Inspection Fee']
 
 function linkBase(): string {
   const configured = process.env.PORTAL_PUBLIC_URL?.trim()
@@ -24,7 +24,7 @@ export async function emailPortalCompleted(serviceId: string): Promise<number> {
         portalRequest: { select: { id: true } },
       },
     })
-    if (!svc || svc.status !== 'completed' || !svc.client.portalCompletedEmails || NOT_VISITS.includes(svc.type)) return 0
+    if (!svc || svc.status !== 'completed' || !svc.client.portalCompletedEmails || isFeeType(svc.type)) return 0
     const people = await prisma.portalUserClient.findMany({
       where: { clientId: svc.clientId, portalUser: { status: 'active' } },
       select: { portalUser: { select: { name: true, email: true, notifyEmail: true } } },

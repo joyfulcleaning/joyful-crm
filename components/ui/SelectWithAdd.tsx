@@ -13,13 +13,16 @@ interface Props {
   capitalize?: boolean
   /** Display text for a stored value (e.g. a translation); the value itself is what gets saved. */
   getLabel?: (v: string) => string
+  /** Shows the options under these headings. Custom entries and a saved value
+   *  that's in no group (e.g. a retired service type) go under "Other". */
+  groups?: { label: string; options: string[] }[]
 }
 
 const UPPERCASE_OPTS: Record<string, string> = { eft: 'EFT', ach: 'ACH', credit_card: 'Credit Card' }
 function cap(s: string) { return s ? (UPPERCASE_OPTS[s.toLowerCase()] ?? s.charAt(0).toUpperCase() + s.slice(1)) : s }
 
 export default function SelectWithAdd({
-  value, onChange, options, storageKey, placeholder, className, addLabel = 'option', capitalize = true, getLabel,
+  value, onChange, options, storageKey, placeholder, className, addLabel = 'option', capitalize = true, getLabel, groups,
 }: Props) {
   const [custom, setCustom] = useState<string[]>(() => {
     if (typeof window === 'undefined') return []
@@ -37,6 +40,10 @@ export default function SelectWithAdd({
     seen.add(k)
     return true
   })
+
+  const label = (o: string) => getLabel ? getLabel(o) : capitalize ? cap(o) : o
+  const grouped = new Set((groups ?? []).flatMap(g => g.options.map(o => o.toLowerCase())))
+  const ungrouped = all.filter(o => !grouped.has(o.toLowerCase()))
 
   function handleSelect(v: string) {
     if (v === '__add__') { setAdding(true); setInput(''); return }
@@ -92,8 +99,21 @@ export default function SelectWithAdd({
   return (
     <select value={value} onChange={e => handleSelect(e.target.value)} className={className}>
       {placeholder !== undefined && <option value="">{placeholder}</option>}
-      {all.map(o => (
-        <option key={o} value={o}>{getLabel ? getLabel(o) : capitalize ? cap(o) : o}</option>
+      {groups ? (
+        <>
+          {groups.map(g => (
+            <optgroup key={g.label} label={g.label}>
+              {g.options.map(o => <option key={o} value={o}>{label(o)}</option>)}
+            </optgroup>
+          ))}
+          {ungrouped.length > 0 && (
+            <optgroup label="Other">
+              {ungrouped.map(o => <option key={o} value={o}>{label(o)}</option>)}
+            </optgroup>
+          )}
+        </>
+      ) : all.map(o => (
+        <option key={o} value={o}>{label(o)}</option>
       ))}
       <option value="__add__">+ Add {addLabel}…</option>
     </select>

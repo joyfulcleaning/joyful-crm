@@ -11,7 +11,8 @@ import InvoicePDFModal from './InvoicePDFModal'
 import ServiceInvoicePanel from '@/components/ServiceInvoicePanel'
 import { localDateStr } from '@/lib/local-date'
 import { thumbUrl, viewUrl } from '@/lib/photo-url'
-import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind } from '@/lib/service-types'
+import { ROOM_SIZES, deepCleanKind } from '@/lib/service-types'
+import ServiceTypeSelect from '@/components/ui/ServiceTypeSelect'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 import { useI18n } from '@/lib/i18n'
 
@@ -448,13 +449,9 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
             <div>
               <label className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5">Type</label>
               {editing ? (
-                <SelectWithAdd
+                <ServiceTypeSelect
                   value={form.type}
                   onChange={v => set('type', v)}
-                  options={SERVICE_TYPES}
-                  storageKey="serviceType"
-                  addLabel="service type"
-                  capitalize={false}
                   className="w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)]"
                 />
               ) : (

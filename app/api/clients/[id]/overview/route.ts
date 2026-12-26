@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
 import { dateToYmd, todayYmd } from '@/lib/portal/dates'
 import { reference } from '@/lib/portal/request-status'
+import { isFeeType } from '@/lib/service-types'
 
 // Everything the client profile page shows besides the client record itself:
 // key numbers, services, invoices, estimates and (admins only) the Client
@@ -11,7 +12,6 @@ import { reference } from '@/lib/portal/request-status'
 export const dynamic = 'force-dynamic'
 
 // Billing-only lines, not visits: they don't count as services in the numbers.
-const NOT_VISITS = ['Cancellation Fee', 'Inspection Fee']
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const authUser = await getAuthUser(request)
@@ -92,7 +92,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       }
     })
 
-    const visits_ = serviceRows.filter(s => !NOT_VISITS.includes(s.type))
+    const visits_ = serviceRows.filter(s => !isFeeType(s.type))
     const live = visits_.filter(s => s.status !== 'cancelled')
     const year = today.slice(0, 4)
     const past = live.filter(s => s.date <= today && s.status === 'completed')

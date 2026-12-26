@@ -13,6 +13,7 @@ import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
 import InvoiceDetailModal from '@/components/modals/InvoiceDetailModal'
 import EstimateVisitModal from '@/components/modals/EstimateVisitModal'
 import { PRICE_FIELDS, PRIVATE_CUSTOMER_FIELDS, PRIVATE_CUSTOMER_NAME, type PriceConditions } from '@/components/modals/ManagementModal'
+import { isFeeType } from '@/lib/service-types'
 
 // A client's profile, laid out like the staff profile: header with previous /
 // next, a hero with the key numbers, and tabs. It opens over the clients list
@@ -33,7 +34,6 @@ const TD = 'px-3 py-2.5 text-xs whitespace-nowrap'
 const PAYMENT_TERMS = [0, 7, 15, 30]
 const PAYMENT_METHODS = ['cash', 'zelle', 'venmo', 'paypal', 'cashapp', 'check', 'ach', 'card', 'credit_card', 'eft']
 const FREQUENCIES = ['one_time', 'weekly', 'biweekly', 'monthly']
-const NOT_VISITS = ['Cancellation Fee', 'Inspection Fee']
 
 const SERVICE_COLORS: Record<string, string> = {
   pending: '#f59e0b', in_progress: '#4f8ef7', reschedule: '#a78bfa', completed: '#38d9a9', cancelled: '#f87171',
@@ -452,7 +452,7 @@ export default function ClientProfile({ id, initial, navIds, onBack, onSelect, o
   const portalPending = portal ? portal.pendingRequests + portal.pendingChanges : 0
   const fullAddress = [c.address, c.city, c.state, c.zip].filter(Boolean).join(', ')
   const upcoming = services
-    .filter(x => x.date >= act.today && x.status !== 'completed' && x.status !== 'cancelled' && !NOT_VISITS.includes(x.type))
+    .filter(x => x.date >= act.today && x.status !== 'completed' && x.status !== 'cancelled' && !isFeeType(x.type))
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time))
   const freqLabel = (f: string | null) => f ? (p.frequencies[f] ?? f) : p.none
   const termsLabel = (d: number | null) => d == null ? p.none : d === 0 ? 'Due on Receipt' : `Net ${d}`

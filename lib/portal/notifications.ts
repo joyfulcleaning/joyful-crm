@@ -5,6 +5,7 @@ import { addDaysYmd, approxTime, dateToYmd, formatTime, formatYmd, todayYmd, ymd
 import { reference } from './request-status'
 import { CLIENT_PHOTO_TYPES } from './services'
 import { loadTimeGate } from './time-visibility'
+import { FEE_TYPE_NAMES } from '@/lib/service-types'
 
 // ─── The portal bell ──────────────────────────────────────────────────────────
 // Built from what already exists — Joyful's answers on requests, services
@@ -55,7 +56,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
       take: 30,
     }),
     prisma.service.findMany({
-      where: { clientId: { in: ids }, serviceDate: ymdToDate(addDaysYmd(today, 1)), status: { in: ['pending', 'reschedule'] }, type: { notIn: ['Cancellation Fee', 'Inspection Fee'] } },
+      where: { clientId: { in: ids }, serviceDate: ymdToDate(addDaysYmd(today, 1)), status: { in: ['pending', 'reschedule'] }, type: { notIn: FEE_TYPE_NAMES } },
       select: { id: true, unit: true, type: true, serviceTime: true, client: { select: { name: true } }, portalRequest: { select: { id: true } } },
       take: 30,
     }),

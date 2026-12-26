@@ -69,7 +69,7 @@ export async function createService(
   if (typeof args.clientId !== 'string') return fail('clientId is required — use search_clients first')
   if (!isYmd(args.serviceDate)) return fail('serviceDate is required (YYYY-MM-DD)')
   if (typeof args.serviceTime !== 'string') return fail('serviceTime is required (HH:MM, e.g. 09:00)')
-  if (typeof args.type !== 'string' || !args.type.trim()) return fail('type is required (e.g. "Standard Clean")')
+  if (typeof args.type !== 'string' || !args.type.trim()) return fail('type is required (e.g. "Standard Unit Turn")')
 
   const client = await prisma.client.findUnique({
     where: { id: args.clientId },

@@ -18,7 +18,7 @@ import ServiceDetailModal from '@/components/modals/ServiceDetailModal'
 import ErrorBanner from '@/components/ErrorBanner'
 import LoansTab, { type ConvertExpense } from '@/components/finances/LoansTab'
 import { useI18n } from '@/lib/i18n'
-import { SERVICE_TYPES } from '@/lib/service-types'
+import ServiceTypeSelect from '@/components/ui/ServiceTypeSelect'
 import { computeInvoiceAmounts } from '@/lib/invoice-amounts'
 
 const INV_COL_DEFS = [
@@ -4115,13 +4115,9 @@ export default function FinancesPage() {
                   {estItems.map((item, idx) => (
                     <div key={idx} className="grid grid-cols-[1fr_60px_90px_80px_24px] gap-2 items-start">
                       <div className="space-y-1.5 min-w-0">
-                        <SelectWithAdd
+                        <ServiceTypeSelect
                           value={item.serviceType}
                           onChange={v => estUpdateItem(idx, 'serviceType', v)}
-                          options={SERVICE_TYPES}
-                          storageKey="serviceType"
-                          addLabel="service type"
-                          capitalize={false}
                           placeholder={t.financesPage.estimates.serviceTypePlaceholder}
                           className={inputCls}
                         />

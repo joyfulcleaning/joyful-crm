@@ -7,7 +7,8 @@ import ClientModal from './ClientModal'
 import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
 import { calcPrices, calcPrivatePrices, isAutoPriced } from '@/lib/pricing'
-import { SERVICE_TYPES, ROOM_SIZES, deepCleanKind, pricedLike } from '@/lib/service-types'
+import { DEFAULT_SERVICE_TYPE, ROOM_SIZES, deepCleanKind, pricedLike } from '@/lib/service-types'
+import ServiceTypeSelect from '@/components/ui/ServiceTypeSelect'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 import { useI18n } from '@/lib/i18n'
 
@@ -191,7 +192,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
 
   const [form, setForm] = useState({
     clientId: '',
-    type: 'Standard Clean',
+    type: DEFAULT_SERVICE_TYPE,
     serviceDate: '',
     serviceTime: '',
     address: '',
@@ -216,7 +217,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
       setForm(f => ({
         ...f,
         clientId:      initialService.clientId      || '',
-        type:          initialService.type          || 'Standard Clean',
+        type:          initialService.type          || DEFAULT_SERVICE_TYPE,
         serviceDate:   initialService.serviceDate?.split('T')[0] || '',
         serviceTime:   initialService.serviceTime   || '',
         address:       initialService.address       || '',
@@ -346,7 +347,7 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
 
   function resetForm() {
     setForm({
-      clientId: '', type: 'Standard Clean', serviceDate: '',
+      clientId: '', type: DEFAULT_SERVICE_TYPE, serviceDate: '',
       serviceTime: '', address: '', unit: '', numericKey: '', roomSize: '',
       frequency: 'one_time', basePrice: '', additionalFee: '',
       paymentMethod: 'zelle', status: 'pending',
@@ -513,13 +514,9 @@ export default function ServiceModal({ open, onClose, onSuccess, initialDate, in
               <label className="text-[10px] font-bold text-[var(--muted)] uppercase tracking-wider block mb-1.5">
                 Service Type <span className="text-[#f87171]">*</span>
               </label>
-              <SelectWithAdd
+              <ServiceTypeSelect
                 value={form.type}
                 onChange={v => set('type', v)}
-                options={SERVICE_TYPES}
-                storageKey="serviceType"
-                addLabel="service type"
-                capitalize={false}
                 className="w-full px-3 py-2 bg-[var(--surface2)] border border-[var(--border)] rounded-lg text-xs text-[var(--text)] focus:outline-none focus:border-[var(--accent)] transition-colors"
               />
             </div>

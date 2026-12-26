@@ -2,6 +2,8 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthUser } from '@/lib/mobile-auth'
+import { reportingType } from '@/lib/service-types'
+import { PRIVATE_CUSTOMER_NAME } from '@/lib/pricing'
 
 export async function GET(request: Request) {
   try {
@@ -33,7 +35,7 @@ export async function GET(request: Request) {
       prisma.service.findMany({
         where: { serviceDate: { gte: from, lte: to } },
         include: {
-          client: { select: { name: true } },
+          client: { select: { name: true, management: { select: { name: true } } } },
           staff: { include: { user: { select: { name: true } } } },
         },
       }),
@@ -81,11 +83,12 @@ export async function GET(request: Request) {
       .reduce((s, i) => s + Number(i.balanceDue), 0)
     const collectionRate = totalInvoiced > 0 ? (totalCollected / totalInvoiced) * 100 : 0
 
-    // Services by type
+    // Services by type — retired names counted with the type that replaced them
     const typeMap = new Map<string, { count: number; total: number }>()
     services.forEach(s => {
-      const cur = typeMap.get(s.type) ?? { count: 0, total: 0 }
-      typeMap.set(s.type, { count: cur.count + 1, total: cur.total + Number(s.total) })
+      const type = reportingType(s.type, s.client?.management?.name === PRIVATE_CUSTOMER_NAME)
+      const cur = typeMap.get(type) ?? { count: 0, total: 0 }
+      typeMap.set(type, { count: cur.count + 1, total: cur.total + Number(s.total) })
     })
     const servicesByType = [...typeMap.entries()]
       .map(([type, v]) => ({ type, ...v }))

@@ -31,6 +31,12 @@ const TYPE_ICONS: Record<string, string> = {
   'Deep Clean Unit Turn': '🪣',
   'Touch-Up Cleaning': '✨',
   'Office/Amenities': '🏢',
+  'Professional Deep Cleaning': '🪣',
+  'Move In/Move Out Cleaning': '📦',
+  'Commercial Janitorial Cleaning': '🏢',
+  'Office Cleaning': '🏢',
+  'Common Areas & Amenity Cleaning': '🏢',
+  'Painting Services': '🎨',
 }
 
 const DEFAULT_CENTER: [number, number] = [35.0527, -78.8784]

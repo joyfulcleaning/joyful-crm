@@ -5,6 +5,7 @@ import { Bot, Check, Globe, X, Calendar as CalendarIcon } from 'lucide-react'
 import { HOURLY_SLOTS } from '@/lib/scheduling'
 import { useI18n } from '@/lib/i18n'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
+import { POST_CONSTRUCTION, POST_CONSTRUCTION_PHASES, SERVICE_TYPES, isFeeType, postConstructionType } from '@/lib/service-types'
 
 const TYPE_LABELS: Record<string, string> = {
   schedule_service: 'Schedule Service',
@@ -22,10 +23,10 @@ const STATUS_COLORS: Record<string, string> = {
   rejected: '#f87171',
 }
 
+// Visits only — the fee lines aren't something a caller books.
 const SERVICE_TYPE_OPTIONS = [
-  'Standard Clean', 'Deep Clean', 'Heavy Deep Clean', 'Office Clean',
-  'Move In/Out', 'Touch Up', 'Construction Clean', 'Airbnb Clean',
-  'Window Cleaning', 'Carpet Cleaning',
+  ...SERVICE_TYPES.filter(t => !isFeeType(t) && t !== POST_CONSTRUCTION),
+  ...POST_CONSTRUCTION_PHASES.map(postConstructionType),
 ]
 const ESTIMATE_TYPE_OPTIONS = ['Rough Clean', 'Final Clean', 'Touch Up']
 const ROOM_SIZE_OPTIONS = ['1BR', '2BR', '3BR', 'Office/Amenities', 'Other']
