@@ -90,7 +90,9 @@ function getCalWeeks(viewStart: Date, viewEnd: Date): { start: string; end: stri
   const cur = new Date(viewStart)
   while (cur < viewEnd) {
     const wStart = utcStr(cur)
-    cur.setUTCDate(cur.getUTCDate() + 7)
+    // Local days, not UTC: 7×24 h from a local midnight lands on the evening
+    // before when the clocks fall back in November.
+    cur.setDate(cur.getDate() + 7)
     weeks.push({ start: wStart, end: utcStr(cur) })
   }
   return weeks
@@ -593,6 +595,8 @@ export default function CalendarPage() {
             ref={calendarRef}
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
             initialView="dayGridMonth"
+            // Weeks run Monday to Sunday; the weekly cards follow these rows.
+            firstDay={1}
             headerToolbar={{ left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek,timeGridDay' }}
             events={calendarEvents}
             height="auto"
