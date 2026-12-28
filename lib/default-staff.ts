@@ -5,7 +5,7 @@ import { prisma } from '@/lib/prisma'
 // which path created it (web form, mobile, AI phone assistant, ChatGPT).
 // Looked up by email rather than a hard-coded id so a re-created account still
 // works; if the account is missing or inactive, creation carries on without it.
-const DEFAULT_STAFF_EMAIL = 'joyful@joyfulcleaningservices.com'
+export const DEFAULT_STAFF_EMAIL = 'joyful@joyfulcleaningservices.com'
 
 export async function withDefaultStaff(staffIds: string[] = []): Promise<string[]> {
   const joyful = await prisma.user.findFirst({

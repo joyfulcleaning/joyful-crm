@@ -6,6 +6,7 @@ import { useSyncPoll } from '@/lib/useSyncPoll'
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
+import DaySchedule from './DaySchedule'
 
 // Requests → Client Portal: reschedule / cancellation requests on services
 // Joyful scheduled in the CRM (no portal request behind them), and client
@@ -13,7 +14,7 @@ import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '
 
 type Change = {
   id: string; kind: string; status: string; reason: string; adminNote: string | null; newDate: string | null
-  createdAt: string; requesterName: string; clientName: string
+  createdAt: string; requesterName: string; clientId: string; clientName: string
   service: { id: string; number: number; date: string; time: string; type: string; unit: string | null; status: string }
 }
 
@@ -110,6 +111,7 @@ function ChangeCard({ c, onDone }: { c: Change; onDone: () => void }) {
           {c.kind === 'reschedule' && (
             <ClosedDayNotice dates={[date]} cfg={closedCfg} />
           )}
+          {c.kind === 'reschedule' && <DaySchedule date={date} clientId={c.clientId} excludeServiceId={c.service.id} />}
           <textarea rows={2} className={inputCls} placeholder={s.changeNote} value={note} onChange={e => setNote(e.target.value)} />
           {error && <div className="text-xs text-[#f87171]">{error}</div>}
           <div className="flex gap-2 flex-wrap">

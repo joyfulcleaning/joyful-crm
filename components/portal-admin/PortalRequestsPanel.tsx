@@ -6,6 +6,7 @@ import { useSyncPoll } from '@/lib/useSyncPoll'
 import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
+import DaySchedule from './DaySchedule'
 import { PortalRatings, PortalServiceChanges } from './PortalChangesAndRatings'
 
 // Requests → Client Portal tab (admin). Unit turn requests clients send from
@@ -405,6 +406,9 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                     <div><label className={labelCls}>{s.time}</label><input type="time" className={inputCls} value={change.time} onChange={e => setChange(c => ({ ...c, time: e.target.value }))} /></div>
                   </div>
                 )}
+                {pendingChange.kind === 'reschedule' && (
+                  <DaySchedule date={change.date} clientId={d.client.id} excludeRequestId={d.id} excludeServiceId={d.service?.id} />
+                )}
                 <div><label className={labelCls}>{s.changeNote}</label><textarea rows={2} className={inputCls} value={change.note} onChange={e => setChange(c => ({ ...c, note: e.target.value }))} /></div>
                 <div className="flex gap-2 flex-wrap">
                   <button disabled={saving} onClick={() => resolveChange(pendingChange.id, pendingChange.kind, 'approve')} className="px-4 py-2 rounded-lg text-xs font-bold bg-[#26BD97] text-white disabled:opacity-50">{s.changeApprove(pendingChange.kind)}</button>
@@ -457,6 +461,9 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
             {d.status === 'date_proposed' && d.proposed && (
               <div className="text-xs text-[#4f8ef7]">{s.proposedSummary(fmtYmd(d.proposed.date), fmtTime(d.proposed.time))}{d.proposed.price != null ? ` · ${money(d.proposed.price)}` : ''} — {s.waitingClient}</div>
             )}
+
+            {/* Same date as the form below, so trying another day updates it. */}
+            {open && <DaySchedule date={form.date} clientId={d.client.id} excludeRequestId={d.id} />}
 
             {open && (
               <div className="rounded-xl border border-[#2a2f3d] p-4 space-y-3">

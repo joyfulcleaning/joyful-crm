@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const out = rows.map(c => ({
       id: c.id, kind: c.kind, status: c.status, reason: c.reason, adminNote: c.adminNote,
       newDate: c.newDate ? dateToYmd(c.newDate) : null, createdAt: c.createdAt.toISOString(),
-      requesterName: c.requesterName, clientName: c.client.name,
+      requesterName: c.requesterName, clientId: c.clientId, clientName: c.client.name,
       service: { id: c.service.id, number: c.service.serviceNumber, date: dateToYmd(c.service.serviceDate), time: c.service.serviceTime, type: c.service.type, unit: c.service.unit, status: c.service.status },
     }))
     out.sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'))
