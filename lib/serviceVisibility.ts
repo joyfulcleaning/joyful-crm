@@ -27,8 +27,8 @@ export type ServiceVisibility =
  * per their individual User.schedulePastVisibility. Returns the dates
  * strictly before today, newest first — today is added by the caller.
  *
- * 'week' means the current work week, which runs Saturday through Friday.
- * On a Saturday that is an empty list (today is the whole week so far). The
+ * 'week' means the current week, which runs Monday through Sunday like the
+ * pay week. On a Monday that is an empty list (today is the whole week so far). The
  * numeric settings are rolling instead — '7' is simply the last 7 days.
  *
  * Past days carry no publish gate: they were already visible to the staff
@@ -39,10 +39,10 @@ function pastVisibleDates(setting: string, year: number, month: number, day: num
 
   let daysBack: number
   if (setting === 'week') {
-    // The work week runs Saturday → Friday, so walk back to the most recent
-    // Saturday. getUTCDay(): 0=Sunday..6=Saturday, hence Sat→0, Sun→1, Fri→6.
+    // The week runs Monday → Sunday, so walk back to the most recent Monday.
+    // getUTCDay(): 0=Sunday..6=Saturday, hence Mon→0, Tue→1, Sun→6.
     const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-    daysBack = (weekday + 1) % 7
+    daysBack = (weekday + 6) % 7
   } else {
     daysBack = Number(setting) > 0 ? Number(setting) : 0
   }

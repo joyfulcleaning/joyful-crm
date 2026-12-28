@@ -39,7 +39,7 @@ type ToolDef = {
 const PERIOD_PROP = {
   type: 'string',
   enum: PERIOD_VALUES,
-  description: 'Relative range, resolved on the server in America/New_York. The work week runs Saturday to Friday. Prefer this over computing dates yourself.',
+  description: 'Relative range, resolved on the server in America/New_York. The week runs Monday to Sunday. Prefer this over computing dates yourself.',
 }
 const FROM_PROP = { type: 'string', description: 'Explicit start date YYYY-MM-DD. Overrides period when given with "to".' }
 const TO_PROP = { type: 'string', description: 'Explicit end date YYYY-MM-DD.' }

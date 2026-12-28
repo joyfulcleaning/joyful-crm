@@ -51,8 +51,8 @@ export function today(): string {
 /**
  * Resolves the relative ranges the model reaches for constantly ("this week",
  * "last month") server-side. Asking an LLM to do calendar arithmetic mid-call
- * is how you get reports for the wrong seven days — and the work week here runs
- * Saturday → Friday, which it has no way to know.
+ * is how you get reports for the wrong seven days — and the week here runs
+ * Monday → Sunday, like the payroll and the calendar.
  */
 export function resolveRange(period: string | undefined, from?: string, to?: string): { from: string; to: string } | { error: string } {
   if (isYmd(from) && isYmd(to)) return { from, to }
@@ -64,9 +64,9 @@ export function resolveRange(period: string | undefined, from?: string, to?: str
   const utc = Date.UTC(y, m - 1, d)
   const shift = (days: number) => ymd(new Date(utc + days * 86400000))
 
-  // Saturday-start week, matching the CRM's work week.
+  // Monday-start week, matching the CRM's payroll and calendar weeks.
   const dow = new Date(utc).getUTCDay()
-  const daysSinceSaturday = (dow + 1) % 7
+  const daysSinceMonday = (dow + 6) % 7
 
   switch (period) {
     case undefined:
@@ -77,9 +77,9 @@ export function resolveRange(period: string | undefined, from?: string, to?: str
     case 'tomorrow':
       return { from: shift(1), to: shift(1) }
     case 'this_week':
-      return { from: shift(-daysSinceSaturday), to: shift(6 - daysSinceSaturday) }
+      return { from: shift(-daysSinceMonday), to: shift(6 - daysSinceMonday) }
     case 'last_week':
-      return { from: shift(-daysSinceSaturday - 7), to: shift(-daysSinceSaturday - 1) }
+      return { from: shift(-daysSinceMonday - 7), to: shift(-daysSinceMonday - 1) }
     case 'this_month':
       return { from: `${anchor.slice(0, 7)}-01`, to: ymd(new Date(Date.UTC(y, m, 0))) }
     case 'last_month':

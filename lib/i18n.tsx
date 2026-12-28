@@ -1887,7 +1887,7 @@ const en = {
 
     schedulePastOptions: {
       '0':  'Today only',
-      week: 'This week (from Saturday)',
+      week: 'This week (from Monday)',
       '7':  'Last 7 days',
       '14': 'Last 14 days',
       '30': 'Last 30 days',
@@ -4384,7 +4384,7 @@ const es: typeof en = {
 
     schedulePastOptions: {
       '0':  'Solo hoy',
-      week: 'Esta semana (desde el sábado)',
+      week: 'Esta semana (desde el lunes)',
       '7':  'Últimos 7 días',
       '14': 'Últimos 14 días',
       '30': 'Últimos 30 días',
