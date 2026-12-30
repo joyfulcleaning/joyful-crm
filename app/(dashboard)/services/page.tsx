@@ -174,6 +174,17 @@ export default function ServicesPage() {
 
   useEffect(() => { loadServices() }, [])
 
+  // The office's email about a client's note links here with ?service=<id>.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('service')
+    if (!id) return
+    window.history.replaceState(null, '', window.location.pathname)
+    fetch(`/api/services/${encodeURIComponent(id)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(svc => { if (svc) { setSelectedService(svc); setDetailOpen(true) } })
+      .catch(() => {})
+  }, [])
+
   useSyncPoll(['services'], loadServices)
 
   function handleDuplicate(s: any) {

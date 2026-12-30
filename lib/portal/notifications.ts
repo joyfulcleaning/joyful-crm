@@ -14,7 +14,7 @@ import { FEE_TYPE_NAMES } from '@/lib/service-types'
 
 export type PortalNotification = {
   id: string
-  kind: 'info' | 'proposed' | 'confirmed' | 'declined' | 'change' | 'done' | 'reminder'
+  kind: 'reply' | 'info' | 'proposed' | 'confirmed' | 'declined' | 'change' | 'done' | 'reminder'
   title: string
   text: string
   // Path inside the portal (the client adds the base).
@@ -23,7 +23,7 @@ export type PortalNotification = {
   unread: boolean
 }
 
-const EVENT_KINDS = ['info_requested', 'date_proposed', 'approved', 'rejected', 'change_approved', 'change_rejected']
+const EVENT_KINDS = ['info_requested', 'date_proposed', 'approved', 'rejected', 'change_approved', 'change_rejected', 'service_note_reply']
 
 export async function loadNotifications(user: PortalPrincipal, now = new Date()): Promise<PortalNotification[]> {
   const ids = portalClientIds(user)
@@ -37,12 +37,17 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
     prisma.portalEvent.findMany({
       where: {
         actor: 'joyful', internal: false, kind: { in: EVENT_KINDS }, createdAt: { gte: since },
-        OR: [{ request: { clientId: { in: ids } } }, { changeRequest: { clientId: { in: ids } } }],
+        OR: [
+          { request: { clientId: { in: ids } } },
+          { changeRequest: { clientId: { in: ids } } },
+          // Replies on services with no portal request behind them.
+          ...ids.map(id => ({ kind: 'service_note_reply', requestId: null, data: { path: ['clientId'], equals: id } })),
+        ],
       },
       orderBy: { createdAt: 'desc' },
       take: 40,
       select: {
-        id: true, kind: true, data: true, createdAt: true,
+        id: true, kind: true, data: true, message: true, createdAt: true,
         request: { select: { id: true, number: true, unit: true, serviceType: true } },
         changeRequest: { select: { kind: true, serviceId: true, service: { select: { unit: true, type: true } } } },
       },
@@ -72,8 +77,12 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
     const when = typeof d.date === 'string' ? formatYmd(d.date) + (typeof d.time === 'string' && timeOk && formatTime(d.time) ? ', ' + approxTime(formatTime(d.time)) : '') : ''
     const unit = e.request?.unit ?? e.changeRequest?.service.unit ?? ''
     const type = e.request?.serviceType ?? e.changeRequest?.service.type ?? ''
-    const path = e.request ? `/requests/${e.request.id}` : e.changeRequest ? `/services/${e.changeRequest.serviceId}` : '/requests'
-    const text = [e.request ? reference(e.request.number) : null, type, unit].filter(Boolean).join(' · ')
+    const path = e.request ? `/requests/${e.request.id}`
+      : e.changeRequest ? `/services/${e.changeRequest.serviceId}`
+      : typeof d.serviceId === 'string' ? `/services/${d.serviceId}` : '/requests'
+    const text = e.kind === 'service_note_reply'
+      ? (e.message ?? '').slice(0, 120)
+      : [e.request ? reference(e.request.number) : null, type, unit].filter(Boolean).join(' · ')
     const at = e.createdAt.toISOString()
     switch (e.kind) {
       case 'info_requested': out.push({ id: e.id, kind: 'info', title: 'Joyful needs more info', text, path, at }); break
@@ -81,6 +90,7 @@ export async function loadNotifications(user: PortalPrincipal, now = new Date())
       case 'approved': out.push({ id: e.id, kind: 'confirmed', title: `Confirmed for ${when}`, text, path, at }); break
       case 'rejected': out.push({ id: e.id, kind: 'declined', title: 'Request declined', text, path, at }); break
       case 'change_approved': out.push({ id: e.id, kind: 'change', title: d.kind === 'cancel' ? 'Cancellation approved' : `Rescheduled to ${when}`, text, path, at }); break
+      case 'service_note_reply': out.push({ id: e.id, kind: 'reply', title: 'Joyful replied to your note', text, path, at }); break
       case 'change_rejected': out.push({ id: e.id, kind: 'change', title: d.kind === 'cancel' ? 'Cancellation not approved' : 'Reschedule not approved', text, path, at }); break
     }
   }

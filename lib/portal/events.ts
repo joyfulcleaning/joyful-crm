@@ -155,6 +155,8 @@ export function crmBase(): string {
 export async function notifyJoyful(opts: {
   subject: string; html: string; pushTitle: string; pushBody: string
   requestId?: string; view?: 'requests' | 'changes' | 'ratings'
+  // Replaces where the push opens, e.g. a service instead of the Portal tab.
+  pushData?: Record<string, unknown>
 }) {
   if (emailsDisabled()) {
     console.info(`[portal] Joyful alert not sent (PORTAL_EMAIL_MODE=log): ${opts.subject}`)
@@ -175,7 +177,7 @@ export async function notifyJoyful(opts: {
     const badge = await pendingRequestCount().catch(() => undefined)
     await sendPushToRoles(
       'aiRequest', opts.pushTitle, opts.pushBody,
-      { type: 'portalRequest', requestId: opts.requestId ?? null, view: opts.view ?? 'requests' },
+      opts.pushData ?? { type: 'portalRequest', requestId: opts.requestId ?? null, view: opts.view ?? 'requests' },
       { sound: REQUEST_SOUND, threadId: REQUEST_THREAD, badge },
     )
   } catch (err) {

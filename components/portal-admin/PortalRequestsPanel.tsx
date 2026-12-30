@@ -7,6 +7,7 @@ import { useI18n } from '@/lib/i18n'
 import ErrorBanner from '@/components/ErrorBanner'
 import ClosedDayNotice, { closedLines, confirmClosedDays, useClosedDays } from '@/components/ClosedDayNotice'
 import DaySchedule from './DaySchedule'
+import ClientNotesPanel from '@/components/ClientNotesPanel'
 import { PortalRatings, PortalServiceChanges } from './PortalChangesAndRatings'
 
 // Requests → Client Portal tab (admin). Unit turn requests clients send from
@@ -422,6 +423,7 @@ function PortalRequestModal({ id, onClose, onChanged }: { id: string; onClose: (
                 {s.serviceCreated(d.service.number, fmtYmd(d.service.date), fmtTime(d.service.time))} · {money(d.service.total)}
               </div>
             )}
+            {d.service && <ClientNotesPanel serviceId={d.service.id} />}
 
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <Field label={s.requestedBy}>

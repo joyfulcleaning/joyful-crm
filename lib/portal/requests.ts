@@ -357,6 +357,8 @@ function eventText(e: EventRow, showTime: TimeGate): string | null {
     case 'change_requested': return d.kind === 'cancel' ? 'Cancellation requested' : `Reschedule to ${date} requested`
     case 'change_approved': return d.kind === 'cancel' ? 'Cancellation approved' : `Rescheduled to ${at}`
     case 'change_rejected': return d.kind === 'cancel' ? 'Cancellation not approved' : 'Reschedule not approved'
+    case 'service_note': return 'Note added for Joyful'
+    case 'service_note_reply': return 'Joyful replied to your note'
     default: return null
   }
 }

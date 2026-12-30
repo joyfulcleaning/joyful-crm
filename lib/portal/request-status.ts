@@ -98,6 +98,11 @@ export function canRequestChange(key: PortalStatusKey, serviceYmd: string | null
   return key === 'scheduled' && !!serviceYmd && serviceYmd >= todayYmd && !hasPendingChange
 }
 
+// A note never moves anything, so a pending change request doesn't block it.
+export function canAddServiceNote(key: PortalStatusKey, serviceYmd: string | null, todayYmd: string): boolean {
+  return key === 'scheduled' && !!serviceYmd && serviceYmd >= todayYmd
+}
+
 // The portal's request list tabs.
 export const REQUEST_TABS = [
   ['all', 'All'],

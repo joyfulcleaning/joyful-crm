@@ -4,15 +4,16 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import Icon from './Icon'
 import ChangeModal from './ChangeModal'
+import AddNoteModal from './AddNoteModal'
 import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
-import type { PortalServiceView } from '@/lib/portal/services'
+import type { PortalMessage, PortalServiceView } from '@/lib/portal/services'
 import type { ClosedDay } from '@/lib/closed-days'
 
 // A service Joyful scheduled straight in the CRM.
-export default function ServiceDetail({ s, today, closedDays }: { s: PortalServiceView; today: string; closedDays: ClosedDay[] }) {
+export default function ServiceDetail({ s, messages, today, closedDays }: { s: PortalServiceView; messages: PortalMessage[]; today: string; closedDays: ClosedDay[] }) {
   const router = useRouter()
-  const [modal, setModal] = useState<null | 'reschedule' | 'cancel'>(null)
+  const [modal, setModal] = useState<null | 'reschedule' | 'cancel' | 'note'>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -46,6 +47,7 @@ export default function ServiceDetail({ s, today, closedDays }: { s: PortalServi
             <span style={{ fontSize: 14 }}>{s.propertyName}{s.unit ? ` · ${s.unit}` : ''}</span>
           </div>
         </div>
+        {s.canAddNote && <button className="btn btn-g" onClick={() => setModal('note')}><Icon n="msg" />Add a note</button>}
         {s.canRequestChange && (
           <>
             <button className="btn btn-g" onClick={() => setModal('reschedule')}><Icon n="cal" />Request reschedule</button>
@@ -89,6 +91,16 @@ export default function ServiceDetail({ s, today, closedDays }: { s: PortalServi
         </div>
         <div className="stack">
           <ServiceRating service={s} />
+          {messages.length > 0 && (
+            <section className="card">
+              <div className="ch"><h3>Messages</h3></div>
+              <div className="msgs">
+                {messages.map(m => (
+                  <div key={m.id} className={'msg ' + (m.mine ? 'me' : 'j')}><small>{m.by} · {m.at}</small>{m.text}</div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </div>
       {/* Full width below, so a long set of photos reads as rows. */}
@@ -97,7 +109,15 @@ export default function ServiceDetail({ s, today, closedDays }: { s: PortalServi
         <ServicePhotos service={s} />
       </div>
 
-      {modal && (
+      {modal === 'note' && (
+        <AddNoteModal service={s} close={() => setModal(null)} sent={() => {
+          setModal(null)
+          setToast('Note sent to Joyful')
+          setTimeout(() => setToast(null), 3200)
+          router.refresh()
+        }} />
+      )}
+      {modal && modal !== 'note' && (
         <ChangeModal r={s} today={today} closedDays={closedDays} initial={modal} busy={busy} close={() => setModal(null)} send={sendChange} />
       )}
       {toast && <div className="toast" role="status"><Icon n="check" />{toast}</div>}

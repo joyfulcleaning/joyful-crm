@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import { usePortalBase } from './PortalBase'
 import ChangeModal from './ChangeModal'
+import AddNoteModal from './AddNoteModal'
 import EditRequestModal, { DeleteRequestModal, type EditBody, type EditOptions } from './EditRequestModal'
 import { ServiceNote, ServicePhotos, ServiceRating } from './ServiceExtras'
 import { APPROX_NOTE, approxTime, formatYmd } from '@/lib/portal/dates'
@@ -33,7 +34,7 @@ export default function RequestDetail({ r, today, editOptions }: { r: PortalRequ
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const [modal, setModal] = useState<null | 'reschedule' | 'cancel' | 'edit' | 'delete'>(null)
+  const [modal, setModal] = useState<null | 'reschedule' | 'cancel' | 'edit' | 'delete' | 'note'>(null)
   const [modalError, setModalError] = useState<string | null>(null)
   const [photos, setPhotos] = useState<Photo[]>([])
   const [lb, setLb] = useState(-1)
@@ -116,6 +117,7 @@ export default function RequestDetail({ r, today, editOptions }: { r: PortalRequ
             <button className="btn btn-g" style={{ color: '#b3364a' }} onClick={() => openModal('delete')}><Icon n="x" />Delete request</button>
           </>
         )}
+        {r.service?.canAddNote && <button className="btn btn-g" onClick={() => setModal('note')}><Icon n="msg" />Add a note</button>}
         {r.canRequestChange && (
           <>
             <button className="btn btn-g" onClick={() => setModal('reschedule')}><Icon n="cal" />Request reschedule</button>
@@ -178,7 +180,7 @@ export default function RequestDetail({ r, today, editOptions }: { r: PortalRequ
       {r.status === 'scheduled' && !r.changeRequested && (
         <div className="banner bn-sage">
           <span className="bi"><Icon n="check" /></span>
-          <div><b>Confirmed · {formatYmd(r.date)}{r.time ? `, ${approxTime(r.time)}` : ''}</b><p>{r.time ? APPROX_NOTE + ' ' : ''}Need to change it? Use Request reschedule or Request cancellation above.</p></div>
+          <div><b>Confirmed · {formatYmd(r.date)}{r.time ? `, ${approxTime(r.time)}` : ''}</b><p>{r.time ? APPROX_NOTE + ' ' : ''}Anything we should know? Use Add a note. To move or cancel it, use Request reschedule or Request cancellation.</p></div>
         </div>
       )}
       {r.status === 'progress' && (
@@ -268,6 +270,14 @@ export default function RequestDetail({ r, today, editOptions }: { r: PortalRequ
         </div>
       )}
 
+      {modal === 'note' && r.service && (
+        <AddNoteModal service={r.service} close={() => setModal(null)} sent={() => {
+          setModal(null)
+          setToast('Note sent to Joyful')
+          setTimeout(() => setToast(null), 3200)
+          router.refresh()
+        }} />
+      )}
       {modal === 'edit' && (
         <EditRequestModal r={r} opts={editOptions} busy={busy} error={modalError} close={() => setModal(null)} save={saveEdit} />
       )}

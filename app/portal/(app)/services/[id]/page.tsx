@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getPortalUserFromCookies } from '@/lib/portal/auth'
 import { getPortalBase } from '@/lib/portal/base'
-import { getPortalService } from '@/lib/portal/services'
+import { getPortalService, portalServiceMessages } from '@/lib/portal/services'
 import { todayYmd } from '@/lib/portal/dates'
 import Icon from '@/components/portal/Icon'
 import ServiceDetail from '@/components/portal/ServiceDetail'
@@ -37,5 +37,6 @@ export default async function PortalServicePage({ params }: Props) {
   }
   const today = todayYmd()
   const closedDays = closedDaysBetween(today, addDaysYmd(today, MAX_DAYS_AHEAD), await loadClosedDays(), { portal: true })
-  return <ServiceDetail s={result.service} today={today} closedDays={closedDays} />
+  const messages = await portalServiceMessages(user, id)
+  return <ServiceDetail s={result.service} messages={messages} today={today} closedDays={closedDays} />
 }

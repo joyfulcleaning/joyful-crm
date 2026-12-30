@@ -131,6 +131,20 @@ export function changeResolvedEmail(args: {
   }
 }
 
+// Joyful's answer to a note the client left on a confirmed service.
+export function noteReplyEmail(args: {
+  name: string; reference: string; serviceType: string; unit: string | null; propertyName: string; date: string; message: string; link: string
+}): Mail {
+  return {
+    subject: `Joyful replied to your note — ${args.reference}${args.unit ? `, unit ${args.unit}` : ''}`,
+    html: layout('Joyful replied to your note', `
+      ${hi(args.name)}
+      <p style="margin:0 0 14px;">About your service <b>${esc(args.serviceType)}</b>${args.unit ? ` · Unit ${esc(args.unit)}` : ''} · ${esc(args.propertyName)}, ${esc(when(args.date))}:</p>
+      ${quote(args.message)}
+      ${button(args.link, 'View in the portal')}`),
+  }
+}
+
 // ─── To Joyful ─────────────────────────────────────────────────────────────────
 
 function joyfulLayout(intro: string, rows: [string, string][], link: string, extra = ''): string {

@@ -4,9 +4,10 @@ import { thumbUrl, viewUrl } from '@/lib/photo-url'
 import { FEE_TYPE_NAMES, isFeeType, portalRoomSize } from '@/lib/service-types'
 import type { PortalPrincipal } from './session'
 import { canAccessClient, portalClientIds } from './auth'
-import { addDaysYmd, dateToYmd, formatTime, todayYmd, ymdToDate } from './dates'
-import { canRequestChange, isDoneish, PORTAL_STATUS, portalStatusOf, reference, type PortalStatusKey } from './request-status'
+import { addDaysYmd, dateToYmd, formatStamp, formatTime, todayYmd, ymdToDate } from './dates'
+import { canAddServiceNote, canRequestChange, isDoneish, PORTAL_STATUS, portalStatusOf, reference, type PortalStatusKey } from './request-status'
 import { loadTimeGate, type TimeGate } from './time-visibility'
+import { loadServiceMessages } from './client-notes'
 
 // ─── Every service of the user's properties, as the portal shows it ───────────
 // Includes services Joyful scheduled straight in the CRM (Julio, 2026-12-07),
@@ -59,6 +60,7 @@ export type PortalServiceView = {
   request: { id: string; reference: string } | null
   changeRequested: null | { kind: 'reschedule' | 'cancel'; newDate: string | null }
   canRequestChange: boolean
+  canAddNote: boolean
   // The office's note to the client (Service.completionNotes).
   note: string | null
   // Photos and rating only once the service is completed / invoiced.
@@ -99,6 +101,7 @@ function toView(row: ServiceRow, today: string, showTime: TimeGate): PortalServi
       ? { kind: pending.kind === 'cancel' ? 'cancel' : 'reschedule', newDate: pending.newDate ? dateToYmd(pending.newDate) : null }
       : null,
     canRequestChange: canRequestChange(status, status === 'cancelled' ? null : date, today, !!pending),
+    canAddNote: canAddServiceNote(status, date, today),
     note: row.completionNotes?.trim() || null,
     photosAllowed: allowed,
     photoCount: allowed ? row._count.photos : 0,
@@ -144,6 +147,17 @@ export async function getPortalService(user: PortalPrincipal, id: string): Promi
   if (!canAccessClient(user, row.clientId)) return { status: 403 }
   const today = todayYmd()
   return { status: 200, service: toView(row, today, await loadTimeGate(today)) }
+}
+
+export type PortalMessage = { id: string; by: string; mine: boolean; at: string; text: string }
+
+// The notes conversation of a service, as this user reads it. Callers have
+// already checked access through getPortalService.
+export async function portalServiceMessages(user: PortalPrincipal, serviceId: string): Promise<PortalMessage[]> {
+  return (await loadServiceMessages(serviceId)).map(m => {
+    const mine = m.from === 'client' && m.portalUserId === user.id
+    return { id: m.id, mine, by: mine ? 'You' : m.from === 'joyful' ? 'Joyful' : m.name, at: formatStamp(new Date(m.at)), text: m.text }
+  })
 }
 
 export type PortalPhoto = { id: string; type: string; thumb: string; full: string }

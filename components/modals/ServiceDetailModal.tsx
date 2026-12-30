@@ -5,6 +5,7 @@ import { useSession } from 'next-auth/react'
 import { X, Pencil, Save, Copy, Layers, Camera, Trash2, ZoomIn, ImagePlus, Repeat2, Bell, Download, Share2 } from 'lucide-react'
 import SelectWithAdd from '@/components/ui/SelectWithAdd'
 import StaffNoteThread from '@/components/StaffNoteThread'
+import ClientNotesPanel from '@/components/ClientNotesPanel'
 import StaffGroupPicker from '@/components/StaffGroupPicker'
 import ServiceModal from './ServiceModal'
 import InvoicePDFModal from './InvoicePDFModal'
@@ -751,6 +752,9 @@ export default function ServiceDetailModal({ service, open, onClose, onSuccess }
           {isAdmin && !isDuplicate && !editing && service?.id && (
             <ServiceInvoicePanel service={service} onOpenInvoice={setPdfInvoice} />
           )}
+
+          {/* What the client wrote from the Client Portal, and our answers. */}
+          {isAdmin && !isDuplicate && service?.id && <ClientNotesPanel serviceId={service.id} />}
 
           {/* Staff notes are a conversation, not a field: the thread stays
               visible and writable in both view and edit mode. */}

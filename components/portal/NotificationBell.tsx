@@ -8,6 +8,7 @@ import { usePortalBase } from './PortalBase'
 import type { PortalNotification } from '@/lib/portal/notifications'
 
 const LOOK: Record<PortalNotification['kind'], [PortalIconName, string, string]> = {
+  reply: ['msg', 'var(--lav)', 'var(--indigo)'],
   info: ['msg', 'var(--gold-s)', 'var(--gold-d)'],
   proposed: ['cal', 'var(--gold-s)', 'var(--gold-d)'],
   confirmed: ['check', 'var(--sage-s)', 'var(--sage)'],
